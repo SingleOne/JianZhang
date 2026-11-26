@@ -8,6 +8,7 @@ import type {
   GlobalFinancialPeriod,
   WatchStock
 } from '../shared/types'
+import { AppButton } from './AppButton'
 import './GlobalFundamentalPanel.css'
 
 const CARD_METRICS: GlobalFinancialMetricId[] = [
@@ -105,15 +106,15 @@ export default function GlobalFundamentalPanel({ stock }: { stock: WatchStock })
     <div className="global-fundamental-panel">
       <header className="global-fundamental-header">
         <span>
+          <strong>{stock.name}结构化财务概览</strong>
           <small>
             {stock.code} · {snapshot?.source.name ?? '官方财务数据'}
           </small>
-          <strong>{stock.name}结构化财务概览</strong>
         </span>
-        <button type="button" onClick={() => void loadSnapshot()} disabled={loading}>
+        <AppButton variant="plain" onClick={() => void loadSnapshot()} disabled={loading}>
           <RefreshCw size={15} className={loading ? 'is-spinning' : ''} />
           {loading ? '更新中' : '更新数据'}
-        </button>
+        </AppButton>
       </header>
 
       {snapshot?.warning ? (

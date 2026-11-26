@@ -32,6 +32,7 @@ import type {
   StockTrackingProfile
 } from '../shared/types'
 import { marketFromQuoteId } from '../shared/stock-market'
+import { AppButton } from './AppButton'
 import { AppSelect, type AppSelectOption } from './AppSelect'
 import { StockTrackingMetricsPanel } from './StockTrackingMetricsPanel'
 import type { StockTrackingMarketData } from './useStockTrackingMarketData'
@@ -192,9 +193,8 @@ export function StockTrackingEditor({
         </div>
         <div className="stock-tracking-editor-actions">
           {!readOnly && onOpenGroups ? (
-            <button
-              className={`secondary-button stock-tracking-group-trigger ${groupCount > 0 || groupPopoverOpen ? 'is-active' : ''}`}
-              type="button"
+            <AppButton
+              className={`stock-tracking-group-trigger ${groupCount > 0 || groupPopoverOpen ? 'is-active' : ''}`}
               aria-haspopup="dialog"
               aria-expanded={groupPopoverOpen}
               aria-controls={groupPopoverOpen ? 'stock-tracking-group-quick-popover' : undefined}
@@ -203,19 +203,18 @@ export function StockTrackingEditor({
             >
               <FolderPlus size={14} />
               管理分组
-            </button>
+            </AppButton>
           ) : null}
           {onViewStock ? (
-            <button className="secondary-button" type="button" onClick={onViewStock}>
+            <AppButton onClick={onViewStock}>
               <Eye size={14} />
               查看股票详情
-            </button>
+            </AppButton>
           ) : null}
           {!readOnly && profile.status === 'tracking' ? (
             <>
-              <button
-                className="secondary-button stock-tracking-stop-trigger"
-                type="button"
+              <AppButton
+                className="stock-tracking-stop-trigger"
                 onClick={() => {
                   setDeletePreviousArchives(false)
                   setShowStopForm((current) => !current)
@@ -223,30 +222,30 @@ export function StockTrackingEditor({
               >
                 <CircleStop size={15} />
                 停止追踪
-              </button>
+              </AppButton>
               {onDeleteStock ? (
-                <button
-                  className="icon-button stock-tracking-delete-stock"
-                  type="button"
+                <AppButton
+                  variant="icon"
+                  className="stock-tracking-delete-stock"
                   onClick={onDeleteStock}
                   aria-label={`从股票列表中删除 ${profile.name} 并停止追踪`}
                   title="从股票列表中删除并停止追踪"
                 >
                   <Trash2 size={16} />
-                </button>
+                </AppButton>
               ) : null}
             </>
           ) : !readOnly ? (
-            <button
-              className="primary-button stock-tracking-restart"
-              type="button"
+            <AppButton
+              variant="primary"
+              className="stock-tracking-restart"
               onClick={() => onRestartTracking(profile.quoteId)}
               disabled={!canRestart}
               title={canRestart ? undefined : '请先重新加入自选，再恢复追踪'}
             >
               <Play size={15} />
               开始新一轮追踪
-            </button>
+            </AppButton>
           ) : null}
         </div>
       </header>

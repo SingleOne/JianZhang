@@ -796,19 +796,14 @@ export default function CorporateActionPanel({
             label="手工录入公司行动类型"
             onChange={setManualType}
           />
-          <button className="secondary-button" type="button" onClick={startManual}>
+          <AppButton onClick={startManual}>
             <Plus size={15} />
             手工录入
-          </button>
-          <button
-            className="secondary-button"
-            type="button"
-            disabled={loading}
-            onClick={() => void load(true)}
-          >
+          </AppButton>
+          <AppButton disabled={loading} onClick={() => void load(true)}>
             <RefreshCcw size={15} className={loading ? 'is-spinning' : ''} />
             更新候选
-          </button>
+          </AppButton>
         </div>
       </header>
 

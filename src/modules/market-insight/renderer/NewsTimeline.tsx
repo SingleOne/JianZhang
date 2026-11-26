@@ -109,7 +109,7 @@ export function NewsTimeline({
   onToggleOlderNews,
   onOpenSource
 }: NewsTimelineProps) {
-  const [activeTab, setActiveTab] = useState<'news' | 'announcement' | 'exchange'>('news')
+  const [activeTab, setActiveTab] = useState<'announcement' | 'news' | 'exchange'>('announcement')
   const companyAnnouncements = useMemo(
     () => news.filter((item) => item.category === 'announcement' && item.scope === 'stock'),
     [news]
@@ -127,49 +127,48 @@ export function NewsTimeline({
         : headlines
 
   return (
-    <section className="insight-section">
-      <div className="insight-section-heading">
-        <h3>市场资讯</h3>
+    <section className="insight-section" aria-label="市场资讯">
+      <div className="insight-news-toolbar">
+        <div className="insight-news-tabs" role="tablist" aria-label="公告、要闻与交易所通知分类">
+          <AppButton
+            variant="plain"
+            className={activeTab === 'announcement' ? 'is-active' : ''}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'announcement'}
+            onClick={() => setActiveTab('announcement')}
+          >
+            公告 {companyAnnouncements.length}
+          </AppButton>
+          <AppButton
+            variant="plain"
+            className={activeTab === 'news' ? 'is-active' : ''}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'news'}
+            onClick={() => setActiveTab('news')}
+          >
+            要闻 {headlines.length}
+          </AppButton>
+          <AppButton
+            variant="plain"
+            className={activeTab === 'exchange' ? 'is-active' : ''}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'exchange'}
+            onClick={() => setActiveTab('exchange')}
+          >
+            交易所通知 {exchangeNotices.length}
+          </AppButton>
+        </div>
+        {news.length > 0 && status ? (
+          <p className="insight-news-status">{status.newsMessage}</p>
+        ) : null}
         <label className="insight-news-range-toggle">
           <AppInput type="checkbox" checked={includeOlderNews} onChange={onToggleOlderNews} />
           查询近 30 天要闻及交易所通知
           <span>下次查询生效</span>
         </label>
-      </div>
-      {news.length > 0 && status ? (
-        <p className="insight-news-status">{status.newsMessage}</p>
-      ) : null}
-      <div className="insight-news-tabs" role="tablist" aria-label="要闻、公告与交易所通知分类">
-        <AppButton
-          variant="plain"
-          className={activeTab === 'news' ? 'is-active' : ''}
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'news'}
-          onClick={() => setActiveTab('news')}
-        >
-          要闻 {headlines.length}
-        </AppButton>
-        <AppButton
-          variant="plain"
-          className={activeTab === 'announcement' ? 'is-active' : ''}
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'announcement'}
-          onClick={() => setActiveTab('announcement')}
-        >
-          公告 {companyAnnouncements.length}
-        </AppButton>
-        <AppButton
-          variant="plain"
-          className={activeTab === 'exchange' ? 'is-active' : ''}
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'exchange'}
-          onClick={() => setActiveTab('exchange')}
-        >
-          交易所通知 {exchangeNotices.length}
-        </AppButton>
       </div>
       {visibleItems.length === 0 ? (
         <p className="insight-empty">

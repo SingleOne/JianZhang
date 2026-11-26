@@ -777,17 +777,6 @@
 :root[data-theme='dark'] .dividend-financing-tab-empty strong {
   color: var(--text);
 }
-:root[data-theme='dark'] .fundamental-tab-empty {
-  color: var(--muted);
-  background: var(--surface);
-  border: 1px dashed var(--border-strong);
-}
-:root[data-theme='dark'] .fundamental-tab-empty > svg {
-  color: var(--muted);
-}
-:root[data-theme='dark'] .fundamental-tab-empty strong {
-  color: var(--text);
-}
 :root[data-theme='dark'] .fundamental-stale-notice {
   color: #f3b85b;
   background: rgba(243, 184, 91, 0.14);

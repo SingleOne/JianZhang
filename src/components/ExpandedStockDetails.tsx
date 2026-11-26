@@ -1602,37 +1602,43 @@ function FundamentalPanel({
 
   if (!evaluation) {
     return (
-      <div className="fundamental-tab-empty">
-        <Database size={26} />
-        <strong>当前股票暂无基本面财务数据</strong>
-        <span>当前快照可能尚未覆盖这只股票，可在“基本面初筛”中查看或更新数据。</span>
-        <button
-          className="fundamental-stock-update-button"
-          type="button"
-          disabled={stockUpdateStatus === 'updating' || !currentStockUpdateAvailable}
-          title={
-            currentStockUpdateAvailable
-              ? '单独更新当前股票的基本面数据'
-              : '尚无全量基本面快照，请先在设置中更新基本面数据'
-          }
-          onClick={() => void updateCurrentStockFundamentals()}
-        >
-          <RefreshCw size={16} className={stockUpdateStatus === 'updating' ? 'is-spinning' : ''} />
-          {stockUpdateStatus === 'updating'
-            ? '正在更新'
-            : currentStockUpdateAvailable
-              ? '更新当前股票'
-              : '请先更新全量数据'}
-        </button>
-        {stockUpdateMessage ? (
-          <span
-            className={`fundamental-stock-update-message is-${stockUpdateStatus}`}
-            role="status"
+      <header className="fundamental-detail-conclusion-card">
+        <div className="fundamental-detail-conclusion-copy">
+          <strong>当前股票暂无基本面财务数据</strong>
+          <small>当前快照可能尚未覆盖这只股票，可在“基本面初筛”中查看或更新数据。</small>
+        </div>
+        <div className="fundamental-detail-actions">
+          {stockUpdateMessage ? (
+            <span
+              className={`fundamental-stock-update-message is-${stockUpdateStatus}`}
+              role="status"
+            >
+              {stockUpdateMessage}
+            </span>
+          ) : null}
+          <AppButton
+            variant="plain"
+            className="fundamental-stock-update-button"
+            disabled={stockUpdateStatus === 'updating' || !currentStockUpdateAvailable}
+            title={
+              currentStockUpdateAvailable
+                ? '单独更新当前股票的基本面数据'
+                : '尚无全量基本面快照，请先在设置中更新基本面数据'
+            }
+            onClick={() => void updateCurrentStockFundamentals()}
           >
-            {stockUpdateMessage}
-          </span>
-        ) : null}
-      </div>
+            <RefreshCw
+              size={16}
+              className={stockUpdateStatus === 'updating' ? 'is-spinning' : ''}
+            />
+            {stockUpdateStatus === 'updating'
+              ? '正在更新'
+              : currentStockUpdateAvailable
+                ? '更新当前股票'
+                : '请先更新全量数据'}
+          </AppButton>
+        </div>
+      </header>
     )
   }
 
@@ -1647,24 +1653,11 @@ function FundamentalPanel({
 
   return (
     <div className="fundamental-tab-panel">
-      {staleReason ? (
-        <div className="fundamental-stale-notice" role="status">
-          <AlertCircle size={15} />
-          <span>
-            <strong>当前基本面数据已过期</strong>
-            {staleReason}
-          </span>
-        </div>
-      ) : null}
-
-      <div className="fundamental-detail-conclusion-card">
+      <header className="fundamental-detail-conclusion-card">
         <span className="fundamental-detail-icon">
           <Building2 size={20} />
         </span>
         <span className="fundamental-detail-conclusion-copy">
-          <small>
-            {organizationLabel} · {company.industryName || '行业未知'}
-          </small>
           <strong>
             {eligibleOrganization
               ? screeningSummary.status === 'passed'
@@ -1674,6 +1667,9 @@ function FundamentalPanel({
                   : `有 ${screeningSummary.reviewCount} 项待核，需要进一步研究`
               : `${organizationLabel}不参与普通企业三项筛选`}
           </strong>
+          <small>
+            {organizationLabel} · {company.industryName || '行业未知'}
+          </small>
           <em>
             {eligibleOrganization
               ? '筛选结果只用于缩小研究范围，不代表买入建议。'
@@ -1689,9 +1685,9 @@ function FundamentalPanel({
               {stockUpdateMessage}
             </span>
           ) : null}
-          <button
+          <AppButton
+            variant="plain"
             className="fundamental-stock-update-button"
-            type="button"
             disabled={stockUpdateStatus === 'updating'}
             onClick={() => void updateCurrentStockFundamentals()}
           >
@@ -1700,18 +1696,28 @@ function FundamentalPanel({
               className={stockUpdateStatus === 'updating' ? 'is-spinning' : ''}
             />
             {stockUpdateStatus === 'updating' ? '正在更新' : '更新基本面数据'}
-          </button>
-          <button
+          </AppButton>
+          <AppButton
+            variant="plain"
             className="fundamental-reading-guide-button"
-            type="button"
             onClick={() => setShowReadingGuide((visible) => !visible)}
             aria-expanded={showReadingGuide}
           >
             <GraduationCap size={16} />
             {showReadingGuide ? '收起指南' : '基本面怎么看'}
-          </button>
+          </AppButton>
         </div>
-      </div>
+      </header>
+
+      {staleReason ? (
+        <div className="fundamental-stale-notice" role="status">
+          <AlertCircle size={15} />
+          <span>
+            <strong>当前基本面数据已过期</strong>
+            {staleReason}
+          </span>
+        </div>
+      ) : null}
 
       {showReadingGuide ? <FundamentalReadingGuide evaluation={evaluation} /> : null}
 
@@ -2451,9 +2457,12 @@ export function ExpandedStockDetails({
               staleReason={fundamentalStaleReason}
             />
           ) : stock.instrumentType === 'etf' ? (
-            <div className="global-fundamental-empty">
-              ETF 不适用公司财务概览，请在财报库查看基金披露文件。
-            </div>
+            <header className="fundamental-detail-conclusion-card">
+              <div className="fundamental-detail-conclusion-copy">
+                <strong>基本面</strong>
+                <small>ETF 不适用公司财务概览，请在财报库查看基金披露文件。</small>
+              </div>
+            </header>
           ) : (
             <Suspense fallback={<div className="global-fundamental-empty">正在加载财务概览…</div>}>
               <GlobalFundamentalPanel key={cacheRevisions['company-reports'] ?? 0} stock={stock} />
@@ -2489,7 +2498,7 @@ export function ExpandedStockDetails({
         />
       ) : activeTab === 'market' ? (
         <div className="market-tab-panel" role="tabpanel">
-          <div className="overview-header market-overview-header">
+          <header className="overview-header market-overview-header">
             <div>
               <strong>{priceTab ? '今日概览' : '板块行情'}</strong>
               <span>
@@ -2597,7 +2606,7 @@ export function ExpandedStockDetails({
                 清理缓存
               </AppButton>
             </div>
-          </div>
+          </header>
           {priceTab ? (
             <div className="trend-tab-panel" role="tabpanel">
               <div className="overview-grid">

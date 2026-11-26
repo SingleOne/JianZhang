@@ -1,4 +1,4 @@
-import { Binoculars, Play } from 'lucide-react'
+import { Play } from 'lucide-react'
 import { useMemo } from 'react'
 import { calculateStockTrackingPerformance } from '../lib/stock-tracking-performance'
 import type { MarketCalendarDates } from '../shared/market-calendar'
@@ -8,6 +8,7 @@ import type {
   StockTrackingProfile,
   WatchStock
 } from '../shared/types'
+import { AppButton } from './AppButton'
 import { StockTrackingEditor } from './StockTrackingEditor'
 import { useStockTrackingMarketData } from './useStockTrackingMarketData'
 import './StockTracking.css'
@@ -52,18 +53,17 @@ export function StockTrackingPanel({
 
   if (!profile) {
     return (
-      <div className="stock-tracking-empty" role="tabpanel">
-        <Binoculars size={32} />
-        <strong>尚未追踪这只股票</strong>
-        <span>开始后可以记录来源、标签、选股逻辑和持续复盘内容。</span>
-        <button
-          className="primary-button"
-          type="button"
-          onClick={() => onStartTracking(stock.quoteId)}
-        >
-          <Play size={15} />
-          开始追踪
-        </button>
+      <div className="stock-tracking-tab" role="tabpanel">
+        <header className="stock-tracking-editor-header">
+          <div className="stock-tracking-editor-identity">
+            <strong>尚未追踪这只股票</strong>
+            <small>开始后可以记录来源、标签、选股逻辑和持续复盘内容。</small>
+          </div>
+          <AppButton variant="primary" onClick={() => onStartTracking(stock.quoteId)}>
+            <Play size={15} />
+            开始追踪
+          </AppButton>
+        </header>
       </div>
     )
   }

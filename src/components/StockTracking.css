@@ -938,27 +938,9 @@
   }
 }
 
-.stock-tracking-empty {
-  display: grid;
-  place-items: center;
-  gap: 9px;
-  min-height: 290px;
-  color: var(--muted);
-  text-align: center;
-}
-
-.stock-tracking-empty strong {
-  color: var(--text);
-  font-size: 15px;
-}
-
-.stock-tracking-empty span {
-  font-size: 12px;
-}
-
 .stock-tracking-tab {
   margin-top: 0;
-  padding: 0 4px 4px;
+  padding-bottom: 4px;
 }
 
 .stock-tracking-dialog-backdrop {

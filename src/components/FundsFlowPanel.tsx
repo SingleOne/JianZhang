@@ -3,6 +3,7 @@ import { AlertCircle, RefreshCw, TrendingUp } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import { formatSignedAmount } from '../lib/format'
 import type { WatchStock } from '../shared/types'
+import { AppButton } from './AppButton'
 
 const FundsFlowChart = lazy(() => import('./FundsFlowChart'))
 
@@ -41,36 +42,32 @@ export function FundsFlowPanel({ stock }: FundsFlowPanelProps) {
       <div className="chart-error">
         <AlertCircle size={18} />
         <span>{error}</span>
-        <button
-          className="secondary-button chart-retry-button"
-          type="button"
-          onClick={() => refresh()}
-        >
+        <AppButton className="chart-retry-button" onClick={() => refresh()}>
           <RefreshCw size={14} />
           重新获取
-        </button>
+        </AppButton>
       </div>
     )
   }
 
   return (
     <div className="funds-flow-panel">
-      {error && data ? (
-        <div className="funds-flow-warning">
-          <AlertCircle size={14} />
-          <span>资金流刷新失败，当前显示最近一次数据</span>
-          <button type="button" onClick={() => refresh()}>
-            重试
-          </button>
-        </div>
-      ) : null}
-      <div className="funds-flow-heading">
+      <header className="funds-flow-heading">
         <div>
           <strong>当日资金流向</strong>
           <span>{data?.tradingDate || '最近交易日'} · 分钟累计净额</span>
         </div>
         <span className="funds-flow-legend">主力资金净额</span>
-      </div>
+      </header>
+      {error && data ? (
+        <div className="funds-flow-warning">
+          <AlertCircle size={14} />
+          <span>资金流刷新失败，当前显示最近一次数据</span>
+          <AppButton variant="plain" onClick={() => refresh()}>
+            重试
+          </AppButton>
+        </div>
+      ) : null}
       <div className="funds-flow-summary">
         {summary.map(([label, value]) => (
           <div key={label}>

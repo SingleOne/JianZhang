@@ -5,6 +5,7 @@ import { lazy, Suspense, useMemo, useState } from 'react'
 import { dataCenter } from '../lib/api'
 import { formatAmount, formatSignedAmount } from '../lib/format'
 import type { ShareholderHolding, WatchStock } from '../shared/types'
+import { AppButton } from './AppButton'
 
 const ShareholderCountChart = lazy(() => import('./ShareholderCountChart'))
 
@@ -97,13 +98,13 @@ export function ShareholderPanel({ stock }: { stock: WatchStock }) {
           <UsersRound size={24} />
         </span>
         <span>
-          <small>{stock.code} · 上市公司股东结构</small>
           <strong>{stock.name}股东信息</strong>
+          <small>{stock.code} · 上市公司股东结构</small>
         </span>
-        <button type="button" onClick={() => void refresh()} disabled={loading}>
+        <AppButton variant="plain" onClick={() => void refresh()} disabled={loading}>
           <RefreshCw size={15} className={loading ? 'is-spinning' : ''} />
           {loading ? '更新中' : '更新数据'}
-        </button>
+        </AppButton>
       </header>
 
       {snapshot?.warning ? (

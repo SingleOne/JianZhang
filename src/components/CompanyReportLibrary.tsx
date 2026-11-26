@@ -14,6 +14,7 @@ import { dataCenter, stockApi } from '../lib/api'
 import { emitCompletionNotification } from '../lib/completion-notifications'
 import type { FundamentalScreeningEvaluation } from '../lib/fundamental-screening'
 import type { CompanyReportItem, WatchStock } from '../shared/types'
+import { AppButton } from './AppButton'
 import './CompanyReportLibrary.css'
 
 const REPORT_VARIANT_LABELS = {
@@ -329,15 +330,15 @@ export function CompanyReportLibrary({ stock }: { stock: WatchStock }) {
           <BookOpen size={24} />
         </span>
         <span>
+          <strong>{stock.name}财报库</strong>
           <small>
             {stock.code} · {snapshot?.source ?? '官方定期报告'}
           </small>
-          <strong>{stock.name}财报库</strong>
         </span>
-        <button type="button" onClick={() => void loadReports()} disabled={loading}>
+        <AppButton variant="plain" onClick={() => void loadReports()} disabled={loading}>
           <RefreshCw size={15} className={loading ? 'is-spinning' : ''} />
           {loading ? '查询中' : '更新目录'}
-        </button>
+        </AppButton>
       </header>
 
       {snapshot?.warning ? (
