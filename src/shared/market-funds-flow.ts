@@ -31,6 +31,19 @@ export interface MarketFundsFlow {
   mainNetInflow: number
 }
 
+export interface IndustryFundsFlowItem {
+  code: string
+  name: string
+  mainNetInflow: number
+}
+
+export interface IndustryFundsFlow {
+  fetchedAt: string
+  tradingDate: string | null
+  source: 'eastmoney-primary' | 'eastmoney-mirror'
+  industries: IndustryFundsFlowItem[]
+}
+
 export const MARKET_TURNOVER_RANGES = [20, 60] as const
 
 export interface MarketTurnoverPoint {

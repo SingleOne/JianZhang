@@ -41,6 +41,7 @@ import type { MarketInsightRuntime } from '../../src/modules/market-insight/main
 import {
   fetchDailyMarketActiveQuotes,
   fetchMarketChangeDistribution,
+  fetchIndustryFundsFlow,
   fetchMarketFundsFlow,
   fetchMarketTurnoverHistory,
   fetchFundsFlow,
@@ -898,6 +899,7 @@ if (!hasSingleInstanceLock) {
       getQuotes: getLatestQuotes,
       getMarketChangeDistribution: fetchMarketChangeDistribution,
       getMarketFundsFlow: fetchMarketFundsFlow,
+      getIndustryFundsFlow: fetchIndustryFundsFlow,
       getMarketTurnoverHistory: fetchMarketTurnoverHistory,
       getStartupWarning: () => startupWarning,
       getStockTrackingArchiveIndex: () => stockTrackingArchiveStore!.getIndex(),

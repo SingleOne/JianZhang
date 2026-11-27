@@ -54,6 +54,8 @@ const api: StockDesktopBridge = {
   getMarketChangeDistribution: (forceRefresh) =>
     ipcRenderer.invoke('market-change-distribution:get', forceRefresh),
   getMarketFundsFlow: (forceRefresh) => ipcRenderer.invoke('market-funds-flow:get', forceRefresh),
+  getIndustryFundsFlow: (forceRefresh) =>
+    ipcRenderer.invoke('industry-funds-flow:get', forceRefresh),
   getMarketTurnoverHistory: (forceRefresh) =>
     ipcRenderer.invoke('market-turnover-history:get', forceRefresh),
   getDividendFinancingOverview: (codes) =>

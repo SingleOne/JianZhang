@@ -7,9 +7,14 @@ import {
   MARKET_CHANGE_BUCKETS,
   type MarketChangeDistribution
 } from '../shared/market-change-distribution'
-import type { MarketFundsFlow, MarketTurnoverHistory } from '../shared/market-funds-flow'
+import type {
+  IndustryFundsFlow,
+  MarketFundsFlow,
+  MarketTurnoverHistory
+} from '../shared/market-funds-flow'
 import { beijingDateKey, isAfterMarketClose } from '../shared/market-hours'
 import { AppButton } from './AppButton'
+import MarketIndustryFundsFlow from './MarketIndustryFundsFlow'
 import MarketTurnoverTrend from './MarketTurnoverTrend'
 import { Tooltip } from './Tooltip'
 import './MarketChangeDistributionDialog.css'
@@ -25,6 +30,9 @@ export default function MarketChangeDistributionDialog({ onClose }: { onClose: (
   const [fundsFlow, setFundsFlow] = useState<MarketFundsFlow | null>(null)
   const [fundsLoading, setFundsLoading] = useState(true)
   const [fundsError, setFundsError] = useState<string | null>(null)
+  const [industryFundsFlow, setIndustryFundsFlow] = useState<IndustryFundsFlow | null>(null)
+  const [industryLoading, setIndustryLoading] = useState(true)
+  const [industryError, setIndustryError] = useState<string | null>(null)
   const [turnoverHistory, setTurnoverHistory] = useState<MarketTurnoverHistory | null>(null)
   const [turnoverLoading, setTurnoverLoading] = useState(true)
   const [turnoverError, setTurnoverError] = useState<string | null>(null)
@@ -58,6 +66,20 @@ export default function MarketChangeDistributionDialog({ onClose }: { onClose: (
     }
   }, [])
 
+  const loadIndustryFundsFlow = useCallback(async (forceRefresh = false) => {
+    setIndustryLoading(true)
+    setIndustryError(null)
+    try {
+      const result = await stockApi.getIndustryFundsFlow(forceRefresh)
+      if (aliveRef.current) setIndustryFundsFlow(result)
+    } catch (reason) {
+      if (aliveRef.current)
+        setIndustryError(reason instanceof Error ? reason.message : '行业资金流加载失败')
+    } finally {
+      if (aliveRef.current) setIndustryLoading(false)
+    }
+  }, [])
+
   const loadTurnoverHistory = useCallback(async (forceRefresh = false) => {
     setTurnoverLoading(true)
     setTurnoverError(null)
@@ -76,9 +98,10 @@ export default function MarketChangeDistributionDialog({ onClose }: { onClose: (
       Promise.all([
         loadDistribution(forceRefresh),
         loadFundsFlow(forceRefresh),
+        loadIndustryFundsFlow(forceRefresh),
         loadTurnoverHistory(forceRefresh)
       ]),
-    [loadDistribution, loadFundsFlow, loadTurnoverHistory]
+    [loadDistribution, loadFundsFlow, loadIndustryFundsFlow, loadTurnoverHistory]
   )
 
   useEffect(() => {
@@ -104,7 +127,7 @@ export default function MarketChangeDistributionDialog({ onClose }: { onClose: (
 
   const maximum = Math.max(1, ...(data?.counts ?? []))
   const validCount = data?.total ?? 0
-  const refreshing = loading || fundsLoading || turnoverLoading
+  const refreshing = loading || fundsLoading || turnoverLoading || industryLoading
   const now = new Date()
   const turnoverIsIntraday =
     fundsFlow?.tradingDate === beijingDateKey(now) && !isAfterMarketClose('CN', now)
@@ -236,6 +259,11 @@ export default function MarketChangeDistributionDialog({ onClose }: { onClose: (
             history={turnoverHistory}
             loading={turnoverLoading}
             error={turnoverError}
+          />
+          <MarketIndustryFundsFlow
+            data={industryFundsFlow}
+            loading={industryLoading}
+            error={industryError}
           />
           <section aria-labelledby="market-distribution-section-title" aria-busy={loading}>
             <div className="market-distribution-section-heading">

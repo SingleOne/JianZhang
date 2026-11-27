@@ -10,6 +10,7 @@ import {
   MARKET_TURNOVER_RANGES,
   parseMarketFundsFlow,
   type EastmoneyMarketFundsFlowItem,
+  type IndustryFundsFlow,
   type MarketFundsFlow,
   type MarketTurnoverHistory,
   type MarketTurnoverPoint
@@ -669,6 +670,102 @@ export function fetchMarketFundsFlow(forceRefresh = false): Promise<MarketFundsF
     })
   marketFundsFlowTask = task
   return task
+}
+
+const INDUSTRY_FUNDS_FLOW_PAGE_SIZE = 100
+let industryFundsFlowCache: IndustryFundsFlow | null = null
+let industryFundsFlowTask: Promise<IndustryFundsFlow> | null = null
+
+async function loadIndustryFundsFlow(useDelayNode: boolean): Promise<IndustryFundsFlow> {
+  type Payload = {
+    rc?: number
+    data?: {
+      total: number
+      diff: {
+        f12?: string
+        f14?: string
+        f62?: number | '-'
+        f124?: number | '-'
+      }[]
+    }
+  }
+
+  const primaryHost = 'push2.eastmoney.com'
+  const host = useDelayNode ? 'push2delay.eastmoney.com' : primaryHost
+  const fetchPage = async (page: number) => {
+    const url = new URL('/api/qt/clist/get', 'https://' + host)
+    // Use the industry classification from https://data.eastmoney.com/bkzj/hy.html.
+    // Sort by board code to keep page boundaries stable as the amounts change.
+    url.search = new URLSearchParams({
+      pn: String(page),
+      pz: String(INDUSTRY_FUNDS_FLOW_PAGE_SIZE),
+      po: '1',
+      np: '1',
+      fltt: '2',
+      fid: 'f12',
+      fs: 'm:90+s:4',
+      fields: 'f12,f14,f62,f124'
+    }).toString()
+    const options = {
+      dataType: 'industry-funds-flow',
+      caller: 'industry-funds-flow',
+      source: useDelayNode ? 'eastmoney-delay' : 'eastmoney-primary',
+      fallbackFrom: useDelayNode ? 'eastmoney-primary' : undefined,
+      maxAttempts: 1,
+      returnedCount: (value: Payload) => value.data?.diff?.length ?? 0
+    }
+    const payload = useDelayNode
+      ? await requestJsonWithHost(url.toString(), primaryHost, options)
+      : await requestJson(url.toString(), options)
+    if (payload.rc !== 0 || !payload.data?.diff?.length) {
+      throw new Error('行情服务未返回行业资金流数据')
+    }
+    return payload.data
+  }
+
+  const firstPage = await fetchPage(1)
+  const remainingPages = Math.ceil(firstPage.total / INDUSTRY_FUNDS_FLOW_PAGE_SIZE) - 1
+  const pages = await Promise.all(
+    Array.from({ length: remainingPages }, (_, index) => fetchPage(index + 2))
+  )
+  const industries = new Map<string, IndustryFundsFlow['industries'][number]>()
+  let latestTimestamp = 0
+  for (const { diff } of [firstPage, ...pages]) {
+    for (const item of diff) {
+      const amount = rawNumber(item.f62)
+      if (!item.f12 || !item.f14 || amount === null || !Number.isFinite(amount)) continue
+      industries.set(item.f12, { code: item.f12, name: item.f14, mainNetInflow: amount })
+      latestTimestamp = Math.max(latestTimestamp, rawNumber(item.f124) ?? 0)
+    }
+  }
+  if (!industries.size) throw new Error('行情服务未返回有效的行业净流入金额')
+  return {
+    fetchedAt: new Date().toISOString(),
+    tradingDate: latestTimestamp ? beijingDateKey(new Date(latestTimestamp * 1000)) : null,
+    source: useDelayNode ? 'eastmoney-mirror' : 'eastmoney-primary',
+    industries: [...industries.values()].sort((a, b) => b.mainNetInflow - a.mainNetInflow)
+  }
+}
+
+export function fetchIndustryFundsFlow(forceRefresh = false): Promise<IndustryFundsFlow> {
+  if (industryFundsFlowTask) return industryFundsFlowTask
+  if (
+    !forceRefresh &&
+    industryFundsFlowCache &&
+    Date.now() - Date.parse(industryFundsFlowCache.fetchedAt) < 60_000
+  ) {
+    return Promise.resolve(industryFundsFlowCache)
+  }
+  industryFundsFlowTask = loadIndustryFundsFlow(false)
+    .catch(() => loadIndustryFundsFlow(true))
+    .then((result) => {
+      industryFundsFlowCache = result
+      return result
+    })
+    .finally(() => {
+      industryFundsFlowTask = null
+    })
+  return industryFundsFlowTask
 }
 
 export async function fetchDailyMarketActiveQuotes(

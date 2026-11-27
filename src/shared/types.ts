@@ -3058,6 +3058,9 @@ export interface StockDesktopApi {
   getMarketFundsFlow: (
     forceRefresh?: boolean
   ) => Promise<import('./market-funds-flow').MarketFundsFlow>
+  getIndustryFundsFlow: (
+    forceRefresh?: boolean
+  ) => Promise<import('./market-funds-flow').IndustryFundsFlow>
   getMarketTurnoverHistory: (
     forceRefresh?: boolean
   ) => Promise<import('./market-funds-flow').MarketTurnoverHistory>

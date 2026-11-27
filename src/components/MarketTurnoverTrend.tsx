@@ -1,6 +1,11 @@
 import { ColorType, createChart, LineSeries } from 'lightweight-charts'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useResolvedAppTheme } from '../hooks/useResolvedAppTheme'
+import {
+  CTRL_WHEEL_HANDLE_SCALE,
+  CTRL_WHEEL_HANDLE_SCROLL,
+  enableCtrlWheelZoom
+} from '../lib/lightweight-chart-interactions'
 import { getChartThemeColors } from '../lib/theme'
 import { MARKET_TURNOVER_RANGES, type MarketTurnoverHistory } from '../shared/market-funds-flow'
 import { AppButton } from './AppButton'
@@ -29,6 +34,8 @@ export default function MarketTurnoverTrend({ history, loading, error }: MarketT
     const theme = getChartThemeColors(resolvedTheme)
     const chart = createChart(container, {
       autoSize: true,
+      handleScale: CTRL_WHEEL_HANDLE_SCALE,
+      handleScroll: CTRL_WHEEL_HANDLE_SCROLL,
       layout: {
         background: { type: ColorType.Solid, color: theme.background },
         textColor: theme.text,
@@ -52,7 +59,11 @@ export default function MarketTurnoverTrend({ history, loading, error }: MarketT
     })
     series.setData(points.map(({ date, amount }) => ({ time: date, value: amount / 100_000_000 })))
     chart.timeScale().fitContent()
-    return () => chart.remove()
+    const disableCtrlWheelZoom = enableCtrlWheelZoom(chart, container, () => points.length)
+    return () => {
+      disableCtrlWheelZoom()
+      chart.remove()
+    }
   }, [points, resolvedTheme])
 
   return (
@@ -63,7 +74,7 @@ export default function MarketTurnoverTrend({ history, loading, error }: MarketT
     >
       <div className="market-distribution-section-heading">
         <h3 id="market-turnover-title">沪深 A 股成交额趋势</h3>
-        <span>亿元 · 已收盘交易日</span>
+        <span>亿元 · 已收盘交易日 · Ctrl + 滚轮缩放</span>
         <div className="market-turnover-ranges" role="group" aria-label="成交额趋势区间">
           {MARKET_TURNOVER_RANGES.map((range) => (
             <AppButton
@@ -90,7 +101,7 @@ export default function MarketTurnoverTrend({ history, loading, error }: MarketT
             role="img"
             aria-label="沪深 A 股日成交额折线图"
           />
-          <div className="market-turnover-source">
+          <div className="market-distribution-source">
             来源：{SOURCE_LABELS[history.source]} · 当前显示 {points.length} 个交易日
           </div>
         </>

@@ -120,11 +120,77 @@
   font-size: 12px;
 }
 
+.market-industry-funds-toggle {
+  margin-left: auto;
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.market-industry-funds-chart {
+  display: grid;
+  gap: 4px;
+  max-height: 360px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.market-industry-funds-row {
+  display: grid;
+  grid-template-columns: minmax(5.5em, 9em) minmax(0, 1fr) 7em;
+  align-items: center;
+  gap: 12px;
+  min-height: 26px;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.market-industry-funds-row:nth-child(odd) {
+  background: var(--surface-muted);
+}
+
+.market-industry-funds-track {
+  position: relative;
+  height: 18px;
+}
+
+.market-industry-funds-track::before {
+  position: absolute;
+  inset: 0 auto 0 50%;
+  border-left: 1px solid var(--border-strong);
+  content: '';
+}
+
+.market-industry-funds-bar {
+  position: absolute;
+  top: 3px;
+  height: 12px;
+  background: currentColor;
+}
+
+.market-industry-funds-bar.is-up {
+  left: 50%;
+  border-radius: 0 4px 4px 0;
+}
+
+.market-industry-funds-bar.is-down {
+  right: 50%;
+  border-radius: 4px 0 0 4px;
+}
+
+.market-industry-funds-row > strong {
+  text-align: right;
+}
+
 .market-turnover-chart {
   height: 184px;
 }
 
-.market-turnover-source {
+.market-distribution-source {
   margin-top: 8px;
   color: var(--muted);
   font-size: 12px;

@@ -118,6 +118,9 @@ interface IpcHandlerDependencies {
   getMarketFundsFlow: (
     forceRefresh?: boolean
   ) => Promise<import('../../src/shared/market-funds-flow').MarketFundsFlow>
+  getIndustryFundsFlow: (
+    forceRefresh?: boolean
+  ) => Promise<import('../../src/shared/market-funds-flow').IndustryFundsFlow>
   getMarketTurnoverHistory: (
     forceRefresh?: boolean
   ) => Promise<import('../../src/shared/market-funds-flow').MarketTurnoverHistory>
@@ -258,6 +261,7 @@ const CHANNELS = [
   'stocks:search',
   'market-change-distribution:get',
   'market-funds-flow:get',
+  'industry-funds-flow:get',
   'market-turnover-history:get',
   'dividend-financing:overview:get',
   'dividend-financing:get',
@@ -427,6 +431,9 @@ export function registerIpcHandlers(dependencies: IpcHandlerDependencies): () =>
   )
   handle('market-funds-flow:get', (_event, forceRefresh?: boolean) =>
     dependencies.getMarketFundsFlow(forceRefresh === true)
+  )
+  handle('industry-funds-flow:get', (_event, forceRefresh?: boolean) =>
+    dependencies.getIndustryFundsFlow(forceRefresh === true)
   )
   handle('market-turnover-history:get', (_event, forceRefresh?: boolean) =>
     dependencies.getMarketTurnoverHistory(forceRefresh === true)
