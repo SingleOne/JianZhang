@@ -10,7 +10,7 @@ import {
   formatSigned,
   formatShares
 } from '../lib/format'
-import { getTraySummaryStocks, getTrayTodayProfitTotal } from '../lib/tray-summary'
+import { getTraySummaryStocks, getTrayTodayProfitSummary } from '../lib/tray-summary'
 import { getMenuBarQuoteStatus } from '../lib/menu-bar'
 import { applyAppThemePreference } from '../lib/theme'
 import { observeContentHeight } from '../lib/observe-content-height'
@@ -102,7 +102,8 @@ export function TrayHoverSummary({ interactive = false }: { interactive?: boolea
   }, [interactive])
 
   const selectedStocks = useMemo(() => getTraySummaryStocks(state, quotes), [state, quotes])
-  const todayProfitTotal = getTrayTodayProfitTotal(selectedStocks)
+  const { total: todayProfitTotal, percent: todayProfitPercent } =
+    getTrayTodayProfitSummary(selectedStocks)
 
   const toggleStock = (quoteId: string) => {
     const update = () =>
@@ -141,6 +142,13 @@ export function TrayHoverSummary({ interactive = false }: { interactive?: boolea
               formattedValue={formatMoneyProfit(todayProfitTotal, 'CNY')}
             />
           </b>
+          {interactive ? null : (
+            <AnimatedNumber
+              className={valueClass(todayProfitPercent)}
+              value={todayProfitPercent}
+              formatValue={formatPercent}
+            />
+          )}
         </span>
       </header>
       {interactive && !state.settings.showTaskbarTicker ? (
@@ -169,7 +177,8 @@ export function TrayHoverSummary({ interactive = false }: { interactive?: boolea
               </MenuBarStockRow>
             )
           }
-          const hasPosition = (stock.position?.quantity ?? 0) > 0
+          const quantity = stock.position?.quantity ?? 0
+          const hasPosition = quantity > 0
           const stopLoss = evaluateStopLoss(
             stock,
             quote,
@@ -216,7 +225,8 @@ export function TrayHoverSummary({ interactive = false }: { interactive?: boolea
                         positionMetrics.marketValue,
                         positionMetrics.currency
                       )}
-                    />
+                    />{' '}
+                    （{formatShares(quantity)}）
                   </b>
                 </span>
                 <span>

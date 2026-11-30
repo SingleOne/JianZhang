@@ -474,7 +474,7 @@ export class WindowManager {
       }
     })
     return {
-      width: (columns === 2 ? 638 : 369) + FLOATING_WINDOW_SHADOW_PADDING * 2,
+      width: (columns === 2 ? 740 : 420) + FLOATING_WINDOW_SHADOW_PADDING * 2,
       height: 35 + rows * 78 + stopLossRows.size * 22 + FLOATING_WINDOW_SHADOW_PADDING * 2
     }
   }

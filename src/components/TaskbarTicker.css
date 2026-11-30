@@ -87,7 +87,7 @@ html.tray-mode #root {
 
 .tray-summary-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
 }
 
 .tray-summary-item {

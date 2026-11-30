@@ -3,7 +3,7 @@ import { marketFromQuoteId } from '../shared/stock-market'
 import { formatMoneyProfit, formatPercent, formatPrice } from './format'
 import { STOCK_QUOTE_DATA_STATE_LABELS, stockQuoteDataState } from './quote-state'
 import { getTriggeredStockAlertDirection } from './stock-alerts'
-import { getTraySummaryStocks, getTrayTodayProfitTotal } from './tray-summary'
+import { getTraySummaryStocks, getTrayTodayProfitSummary } from './tray-summary'
 
 function colored(value: string, direction: number | null | undefined): string {
   if (!direction) return value
@@ -62,7 +62,7 @@ export function getMenuBarPresentation(
     return { title: hasAlert ? '!' : '', tooltip, quoteId: null, stockTitles: [] }
   }
   if (settings.menuBarDisplayMode === 'profit') {
-    const total = getTrayTodayProfitTotal(stocks)
+    const { total } = getTrayTodayProfitSummary(stocks)
     const incomplete = stocks.some(
       (item) =>
         (item.stock.position ||

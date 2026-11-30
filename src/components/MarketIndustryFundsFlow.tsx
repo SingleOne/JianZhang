@@ -23,8 +23,8 @@ export default function MarketIndustryFundsFlow({
     ...industries.filter((item) => item.mainNetInflow < 0).slice(-INDUSTRY_FLOW_PREVIEW_COUNT)
   ]
   const preview = leaders.length ? leaders : industries.slice(0, INDUSTRY_FLOW_PREVIEW_COUNT)
-  const rows = showAll ? industries : preview
-  const maximum = Math.max(1, ...rows.map((item) => Math.abs(item.mainNetInflow)))
+  const columns = showAll ? industries : preview
+  const maximum = Math.max(1, ...columns.map((item) => Math.abs(item.mainNetInflow)))
 
   return (
     <section
@@ -55,24 +55,25 @@ export default function MarketIndustryFundsFlow({
       {data ? (
         <>
           <ul
+            key={showAll ? 'all' : 'preview'}
             id="market-industry-funds-chart"
             className="market-industry-funds-chart"
-            aria-label="行业板块主力净流入，左侧为净流出，右侧为净流入"
-            tabIndex={showAll ? 0 : undefined}
+            aria-label="行业板块主力净流入，零轴上方为净流入，下方为净流出"
+            tabIndex={0}
           >
-            {rows.map(({ code, name, mainNetInflow }) => {
+            {columns.map(({ code, name, mainNetInflow }) => {
               const direction =
                 mainNetInflow > 0 ? 'is-up' : mainNetInflow < 0 ? 'is-down' : 'is-flat'
-              const width = (Math.abs(mainNetInflow) / maximum) * 50
+              const height = (Math.abs(mainNetInflow) / maximum) * 50
               return (
-                <li key={code} className="market-industry-funds-row">
-                  <span>{name}</span>
+                <li key={code} className="market-industry-funds-column">
                   <span className="market-industry-funds-track" aria-hidden="true">
                     <span
                       className={'market-industry-funds-bar ' + direction}
-                      style={{ width: width + '%' }}
+                      style={{ height: height + '%' }}
                     />
                   </span>
+                  <span className="market-industry-funds-name">{name}</span>
                   <strong className={direction}>{formatSignedAmount(mainNetInflow)}元</strong>
                 </li>
               )
@@ -81,7 +82,7 @@ export default function MarketIndustryFundsFlow({
           <p className="market-distribution-source">
             来源：东方财富{data.source === 'eastmoney-mirror' ? '（镜像节点）' : ''}
             {data.tradingDate ? ' · 数据日期：' + data.tradingDate : ''}
-            {' · 显示 ' + rows.length + ' / ' + industries.length + ' 个行业'}
+            {' · 显示 ' + columns.length + ' / ' + industries.length + ' 个行业'}
           </p>
         </>
       ) : loading ? (

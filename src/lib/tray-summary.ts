@@ -60,12 +60,16 @@ export function getTraySummaryStocks(
   })
 }
 
-export function getTrayTodayProfitTotal(stocks: ReturnType<typeof getTraySummaryStocks>) {
-  return stocks.reduce<number | null>(
-    (total, { positionMetrics }) =>
-      positionMetrics.cnyTodayProfit === null
-        ? total
-        : (total ?? 0) + positionMetrics.cnyTodayProfit,
-    null
-  )
+export function getTrayTodayProfitSummary(stocks: ReturnType<typeof getTraySummaryStocks>) {
+  let total: number | null = null
+  let costBasis = 0
+
+  for (const { positionMetrics } of stocks) {
+    const { cnyTodayProfit, cnyTodayCostBasis } = positionMetrics
+    if (cnyTodayProfit === null || cnyTodayCostBasis === null) continue
+    total = (total ?? 0) + cnyTodayProfit
+    costBasis += cnyTodayCostBasis
+  }
+
+  return { total, percent: total !== null && costBasis > 0 ? (total / costBasis) * 100 : null }
 }
