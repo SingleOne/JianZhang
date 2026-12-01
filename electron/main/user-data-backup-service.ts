@@ -80,18 +80,8 @@ export class UserDataBackupService {
   create(
     state: AppState,
     applicationVersion: string,
-    aiApiKeys: UserDataBackupApiKeys,
-    generatedAt?: string
+    aiApiKeys: UserDataBackupApiKeys
   ): JianzhangUserDataBackupDocument {
-    return this.createArchive(state, applicationVersion, aiApiKeys, generatedAt).document
-  }
-
-  createArchive(
-    state: AppState,
-    applicationVersion: string,
-    aiApiKeys: UserDataBackupApiKeys,
-    generatedAt?: string
-  ): { document: JianzhangUserDataBackupDocument; metadata: UserDataArchiveMetadata } {
     const files: UserDataBackupFile[] = []
     for (const relativePath of USER_DATA_BACKUP_SINGLE_FILES) {
       const filePath = this.filePath(relativePath)
@@ -103,7 +93,16 @@ export class UserDataBackupService {
       this.collectDirectory(relativeDirectory, files)
     }
     files.sort((left, right) => left.path.localeCompare(right.path))
-    const document = createUserDataBackupDocument(state, applicationVersion, files, aiApiKeys)
+    return createUserDataBackupDocument(state, applicationVersion, files, aiApiKeys)
+  }
+
+  createArchive(
+    state: AppState,
+    applicationVersion: string,
+    aiApiKeys: UserDataBackupApiKeys,
+    generatedAt?: string
+  ): { document: JianzhangUserDataBackupDocument; metadata: UserDataArchiveMetadata } {
+    const document = this.create(state, applicationVersion, aiApiKeys)
     const metadata = getUserDataArchiveMetadata(JSON.stringify(document))
     const saved = this.readArchiveMetadata()
     if (generatedAt) {
@@ -168,7 +167,7 @@ export class UserDataBackupService {
         }
         options.replaceAiApiKeys(document.aiApiKeys)
         const savedState = options.replaceState(document.state)
-        this.create(
+        this.createArchive(
           savedState,
           document.applicationVersion,
           document.aiApiKeys,

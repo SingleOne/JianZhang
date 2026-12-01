@@ -1127,7 +1127,7 @@ export function SettingsMenu({
                         版本号：{githubSyncSettings.localDataVersion?.slice(0, 12) ?? '--'}
                       </span>
                       <span>
-                        时间：
+                        打包时间：
                         {githubSyncSettings.localDataGeneratedAt
                           ? formatCalendarRefreshTime(githubSyncSettings.localDataGeneratedAt)
                           : '--'}
@@ -1146,7 +1146,7 @@ export function SettingsMenu({
                           (githubSyncSettings.gistId ? '旧备份，重新上传后可直接读取' : '--')}
                       </span>
                       <span>
-                        时间：
+                        打包时间：
                         {githubSyncSettings.remoteDataGeneratedAt
                           ? formatCalendarRefreshTime(githubSyncSettings.remoteDataGeneratedAt)
                           : githubSyncSettings.gistId

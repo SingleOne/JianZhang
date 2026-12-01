@@ -63,6 +63,7 @@ import { eastmoneyHistorySession } from './eastmoney-history-session'
 import { FundsFlowHub } from './funds-flow-hub'
 import { FundamentalDataService } from './fundamental-data-service'
 import { GlobalFundamentalService } from './global-fundamental-service'
+import { prepareGitHubGistBackup, type PreparedGitHubGistBackup } from './github-gist-crypto'
 import { GitHubSyncService } from './github-sync-service'
 import { HistoricalKlineCache } from './historical-kline-cache'
 import { registerIpcHandlers } from './ipc-handlers'
@@ -726,23 +727,31 @@ if (!hasSingleInstanceLock) {
     userDataBackupService = new UserDataBackupService(app.getPath('userData'))
     cacheMaintenanceService = new CacheMaintenanceService(app.getPath('userData'))
     completionNotificationStore = new CompletionNotificationStore(app.getPath('userData'))
+    aiSecrets = new AiSecrets(join(app.getPath('userData'), 'modules', 'ai'))
+    let preparedGistBackup: PreparedGitHubGistBackup | undefined
+    const prepareLocalGistBackup = () => {
+      const { document, metadata } = userDataBackupService!.createArchive(
+        stateStore!.exportCommittedState(),
+        app.getVersion(),
+        aiSecrets!.exportAll()
+      )
+      if (
+        preparedGistBackup?.archive.version !== metadata.version ||
+        preparedGistBackup.archive.generatedAt !== metadata.generatedAt
+      ) {
+        preparedGistBackup = prepareGitHubGistBackup(JSON.stringify(document), metadata)
+      }
+      return { backup: preparedGistBackup, apiKeyCount: Object.keys(document.aiApiKeys).length }
+    }
     githubSyncService = new GitHubSyncService(
       app.getPath('userData'),
       __JIANZHANG_GITHUB_OAUTH_CLIENT_ID__,
       () => userDataBackupService!.getLocalDataUpdatedAt(stateStore!.getCommittedAt()),
       () => {
-        const { document, metadata } = userDataBackupService!.createArchive(
-          stateStore!.exportCommittedState(),
-          app.getVersion(),
-          aiSecrets!.exportAll()
-        )
-        return {
-          ...metadata,
-          sizeBytes: Buffer.byteLength(JSON.stringify(document), 'utf8')
-        }
+        const { backup } = prepareLocalGistBackup()
+        return { ...backup.archive, sizeBytes: backup.sizeBytes }
       }
     )
-    aiSecrets = new AiSecrets(join(app.getPath('userData'), 'modules', 'ai'))
 
     const marketCacheDirectory = join(app.getPath('userData'), 'market-cache')
     const quoteSnapshotCache = new QuoteSnapshotCache(app.getPath('userData'))
@@ -1045,17 +1054,9 @@ if (!hasSingleInstanceLock) {
       generateGitHubSyncPassword: () => githubSyncService!.generateSyncPassword(),
       saveGitHubSyncPassword: (password) => githubSyncService!.saveSyncPassword(password),
       disconnectGitHub: () => githubSyncService!.disconnect(),
-      uploadUserDataToGitHub: async (applicationVersion, overwriteRemote) => {
-        const document = userDataBackupService!.create(
-          stateStore!.exportCommittedState(),
-          applicationVersion,
-          aiSecrets!.exportAll()
-        )
-        return githubSyncService!.upload(
-          JSON.stringify(document),
-          Object.keys(document.aiApiKeys).length,
-          overwriteRemote
-        )
+      uploadUserDataToGitHub: (overwriteRemote) => {
+        const { backup, apiKeyCount } = prepareLocalGistBackup()
+        return githubSyncService!.upload(backup, apiKeyCount, overwriteRemote)
       },
       downloadUserDataFromGitHub: async () => {
         const download = await githubSyncService!.download()

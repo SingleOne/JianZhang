@@ -12,7 +12,8 @@ import { atomicWriteFileSync, atomicWriteJsonSync } from './file-storage'
 import {
   decryptGitHubGistBackup,
   encryptGitHubGistBackup,
-  readGitHubGistBackupMetadata
+  readGitHubGistBackupMetadata,
+  type PreparedGitHubGistBackup
 } from './github-gist-crypto'
 import { BROWSER_USER_AGENT } from './http-user-agent'
 import { getUserDataArchiveMetadata } from './user-data-archive'
@@ -306,7 +307,7 @@ export class GitHubSyncService {
   }
 
   async upload(
-    content: string,
+    content: string | PreparedGitHubGistBackup,
     apiKeyCount: number,
     overwriteRemote = false
   ): Promise<GitHubSyncUploadResult> {
@@ -332,7 +333,7 @@ export class GitHubSyncService {
       ...this.readSettings(),
       gistId: uploaded.id,
       gistUrl: uploaded.url,
-      ...this.remoteDataSettings(uploaded, encryptedContent, content),
+      ...this.remoteDataSettings(uploaded, encryptedContent),
       lastSynchronizedVersion: uploaded.version,
       passwordGistId: uploaded.id
     })

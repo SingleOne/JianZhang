@@ -218,10 +218,7 @@ interface IpcHandlerDependencies {
   generateGitHubSyncPassword: () => string
   saveGitHubSyncPassword: (password: string) => Promise<GitHubSyncSettings>
   disconnectGitHub: () => GitHubSyncSettings
-  uploadUserDataToGitHub: (
-    applicationVersion: string,
-    overwriteRemote?: boolean
-  ) => Promise<GitHubSyncUploadResult>
+  uploadUserDataToGitHub: (overwriteRemote?: boolean) => Promise<GitHubSyncUploadResult>
   downloadUserDataFromGitHub: () => Promise<{
     importId: string
     state: AppState
@@ -676,7 +673,7 @@ export function registerIpcHandlers(dependencies: IpcHandlerDependencies): () =>
   )
   handle('github-sync:disconnect', () => dependencies.disconnectGitHub())
   handle('github-sync:upload', (_event, overwriteRemote?: boolean) =>
-    dependencies.uploadUserDataToGitHub(app.getVersion(), overwriteRemote)
+    dependencies.uploadUserDataToGitHub(overwriteRemote)
   )
   handle('github-sync:download', async () => {
     const prepared = await dependencies.downloadUserDataFromGitHub()

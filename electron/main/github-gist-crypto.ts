@@ -41,10 +41,19 @@ interface EncryptedGitHubGistBackupV3 extends EncryptedGitHubGistBackupBase {
 type EncryptedGitHubGistBackup =
   EncryptedGitHubGistBackupV1 | EncryptedGitHubGistBackupV2 | EncryptedGitHubGistBackupV3
 
+export interface PreparedGitHubGistBackup {
+  archive: UserDataArchiveMetadata
+  compressed: Buffer
+  sizeBytes: number
+}
+
 const SCRYPT_COST = 65_536
 const SCRYPT_BLOCK_SIZE = 8
 const SCRYPT_PARALLELIZATION = 1
 const SCRYPT_MAX_MEMORY = 128 * 1024 * 1024
+const SALT_BYTES = 16
+const IV_BYTES = 12
+const AUTH_TAG_BYTES = 16
 
 function deriveKey(
   password: string,
@@ -121,35 +130,58 @@ export function readGitHubGistBackupMetadata(content: string): UserDataArchiveMe
   return envelope.schemaVersion === 3 ? envelope.archive : undefined
 }
 
-export async function encryptGitHubGistBackup(content: string, password: string): Promise<string> {
-  const salt = randomBytes(16)
-  const iv = randomBytes(12)
-  const kdf: EncryptedGitHubGistBackupBase['kdf'] = {
-    name: 'scrypt',
-    salt: salt.toString('base64'),
-    cost: SCRYPT_COST,
-    blockSize: SCRYPT_BLOCK_SIZE,
-    parallelization: SCRYPT_PARALLELIZATION
-  }
-  const key = await deriveKey(password, salt, kdf)
-  const cipher = createCipheriv('aes-256-gcm', key, iv)
-  const archive = getUserDataArchiveMetadata(content)
-  cipher.setAAD(archiveAdditionalData(archive))
-  const compressed = gzipSync(Buffer.from(content, 'utf8'))
-  const ciphertext = Buffer.concat([cipher.update(compressed), cipher.final()])
-  const envelope: EncryptedGitHubGistBackupV3 = {
+function createBackupEnvelope(archive: UserDataArchiveMetadata): EncryptedGitHubGistBackupV3 {
+  return {
     format: 'jianzhang-gist-encrypted-backup',
     schemaVersion: 3,
     compression: { name: 'gzip' },
     archive,
-    kdf,
+    kdf: {
+      name: 'scrypt',
+      salt: '',
+      cost: SCRYPT_COST,
+      blockSize: SCRYPT_BLOCK_SIZE,
+      parallelization: SCRYPT_PARALLELIZATION
+    },
     cipher: {
       name: 'aes-256-gcm',
-      iv: iv.toString('base64'),
-      authTag: cipher.getAuthTag().toString('base64')
+      iv: '',
+      authTag: ''
     },
-    ciphertext: ciphertext.toString('base64')
+    ciphertext: ''
   }
+}
+
+export function prepareGitHubGistBackup(
+  content: string,
+  archive = getUserDataArchiveMetadata(content)
+): PreparedGitHubGistBackup {
+  const compressed = gzipSync(content)
+  const envelopeBytes = Buffer.byteLength(JSON.stringify(createBackupEnvelope(archive)), 'utf8')
+  // AES-GCM preserves payload length and the four Base64 fields do not need JSON escaping.
+  const sizeBytes = [SALT_BYTES, IV_BYTES, AUTH_TAG_BYTES, compressed.byteLength].reduce(
+    (size, bytes) => size + 4 * Math.ceil(bytes / 3),
+    envelopeBytes
+  )
+  return { archive, compressed, sizeBytes }
+}
+
+export async function encryptGitHubGistBackup(
+  content: string | PreparedGitHubGistBackup,
+  password: string
+): Promise<string> {
+  const backup = typeof content === 'string' ? prepareGitHubGistBackup(content) : content
+  const envelope = createBackupEnvelope(backup.archive)
+  const salt = randomBytes(SALT_BYTES)
+  const iv = randomBytes(IV_BYTES)
+  envelope.kdf.salt = salt.toString('base64')
+  envelope.cipher.iv = iv.toString('base64')
+  const key = await deriveKey(password, salt, envelope.kdf)
+  const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: AUTH_TAG_BYTES })
+  cipher.setAAD(archiveAdditionalData(backup.archive))
+  const ciphertext = Buffer.concat([cipher.update(backup.compressed), cipher.final()])
+  envelope.cipher.authTag = cipher.getAuthTag().toString('base64')
+  envelope.ciphertext = ciphertext.toString('base64')
   return JSON.stringify(envelope)
 }
 

@@ -63,11 +63,14 @@ function write(directory: string, relativePath: string, content: string): void {
 describe('UserDataBackupService', () => {
   it('keeps archive identity across reads and restarts until the data changes', () => {
     vi.useFakeTimers()
-    vi.setSystemTime('2026-10-16T04:00:00.000Z')
     const directory = temporaryDirectory()
-    const first = new UserDataBackupService(directory).createArchive(state(), '18.0.6', {
-      openai: 'first-key'
-    })
+    const service = new UserDataBackupService(directory)
+    vi.setSystemTime('2026-10-16T03:00:00.000Z')
+    service.create(state(), '18.0.6', { openai: 'first-key' })
+
+    vi.setSystemTime('2026-10-16T04:00:00.000Z')
+    const first = service.createArchive(state(), '18.0.6', { openai: 'first-key' })
+    expect(first.metadata.generatedAt).toBe('2026-10-16T04:00:00.000Z')
 
     vi.setSystemTime('2026-10-16T05:00:00.000Z')
     const restarted = new UserDataBackupService(directory)

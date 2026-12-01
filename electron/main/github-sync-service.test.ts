@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { decryptGitHubGistBackup } from './github-gist-crypto'
+import { decryptGitHubGistBackup, prepareGitHubGistBackup } from './github-gist-crypto'
 
 const { clipboardWriteText, openExternal } = vi.hoisted(() => ({
   clipboardWriteText: vi.fn(),
@@ -141,7 +141,17 @@ describe('GitHubSyncService Gist sync', () => {
   it('authorizes the gist scope and creates an encrypted secret Gist on first upload', async () => {
     const api = installGitHubApi()
     const directory = temporaryDirectory()
-    const service = new GitHubSyncService(directory, 'client-id')
+    const exportedAt = '2026-08-18T00:00:00.000Z'
+    const backup = JSON.stringify({
+      exportedAt,
+      state: { note: '用户数据'.repeat(100) },
+      aiApiKeys: { openai: 'secret-api-key' }
+    })
+    const prepared = prepareGitHubGistBackup(backup)
+    const service = new GitHubSyncService(directory, 'client-id', undefined, () => ({
+      ...prepared.archive,
+      sizeBytes: prepared.sizeBytes
+    }))
 
     const login = await completeAuthorization(service)
     expect(login.settings).toMatchObject({ connected: true, hasStoredPassword: false })
@@ -150,8 +160,8 @@ describe('GitHubSyncService Gist sync', () => {
 
     await service.refreshGist()
     await service.saveSyncPassword('my-sync-password')
-    const backup = JSON.stringify({ aiApiKeys: { openai: 'secret-api-key' } })
-    const uploaded = await service.upload(backup, 1)
+    const preview = service.getSettings()
+    const uploaded = await service.upload(prepared, 1)
     const encrypted = api.getGist()?.files['jianzhang-user-data.json'].content ?? ''
 
     expect(encrypted).not.toContain('secret-api-key')
@@ -160,7 +170,14 @@ describe('GitHubSyncService Gist sync', () => {
     expect(service.getSettings()).toMatchObject({
       gistId: 'gist-1',
       hasStoredPassword: true,
-      remoteVersion: 'version-1'
+      remoteVersion: 'version-1',
+      remoteDataGeneratedAt: exportedAt,
+      remoteDataSizeBytes: Buffer.byteLength(encrypted, 'utf8')
+    })
+    expect(preview).toMatchObject({
+      localDataGeneratedAt: exportedAt,
+      localDataVersion: service.getSettings().remoteDataVersion,
+      localDataSizeBytes: Buffer.byteLength(encrypted, 'utf8')
     })
     expect(service.getSyncPassword()).toBe('my-sync-password')
     expect(service.generateSyncPassword()).toMatch(/^JZ-(?:[A-Z2-9]{4}-){5}[A-Z2-9]{4}$/)
