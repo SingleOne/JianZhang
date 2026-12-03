@@ -25,6 +25,12 @@
   --shadow-menu: 0 18px 50px rgba(15, 23, 42, 0.14), 0 2px 10px rgba(15, 23, 42, 0.06);
 }
 
+:root[data-theme='dark'],
+:root[data-theme='dark'] body,
+:root[data-theme='dark'] #root {
+  background: #0b1220;
+}
+
 * {
   box-sizing: border-box;
 }
