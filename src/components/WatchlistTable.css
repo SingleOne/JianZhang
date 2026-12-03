@@ -156,7 +156,7 @@
   border-left: 1px solid #d8dee8;
 }
 
-.portfolio-summary > span {
+.portfolio-summary > :is(span, .portfolio-profit-calendar-trigger) {
   min-width: 94px;
   display: grid;
   grid-template-rows: repeat(3, auto);
@@ -169,13 +169,13 @@
   border-radius: 7px;
 }
 
-.portfolio-summary > span.is-card-up {
+.portfolio-summary > .is-card-up {
   border-color: rgba(220, 55, 66, 0.2);
   border-left-color: var(--red);
   box-shadow: 0 3px 12px rgba(220, 55, 66, 0.2);
 }
 
-.portfolio-summary > span.is-card-down {
+.portfolio-summary > .is-card-down {
   border-color: rgba(24, 146, 102, 0.2);
   border-left-color: var(--green);
   box-shadow: 0 3px 12px rgba(24, 146, 102, 0.2);
@@ -197,6 +197,17 @@
   font-style: normal;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.portfolio-profit-calendar-trigger {
+  cursor: pointer;
+  text-align: left;
+}
+
+.portfolio-profit-calendar-trigger small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .auto-refresh-state {

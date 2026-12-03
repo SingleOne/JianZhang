@@ -1,0 +1,362 @@
+.profit-calendar-backdrop {
+  position: fixed;
+  z-index: 1260;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(15 23 42 / 54%);
+  backdrop-filter: blur(2px);
+}
+
+.profit-calendar-dialog {
+  --profit-calendar-grid-height: 386px;
+
+  display: flex;
+  flex-direction: column;
+  width: min(800px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-menu);
+  font-size: 13px;
+}
+
+.profit-calendar-header,
+.profit-calendar-toolbar,
+.profit-calendar-month,
+.profit-calendar-toolbar .secondary-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.profit-calendar-header {
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.profit-calendar-header > svg {
+  color: var(--blue);
+}
+
+.profit-calendar-header h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 17px;
+}
+
+.profit-calendar-views {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+
+.profit-calendar-views button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.profit-calendar-views button:hover,
+.profit-calendar-views button[aria-pressed='true'] {
+  background: var(--surface-selected);
+  color: var(--blue);
+}
+
+.profit-calendar-dialog .icon-button {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+}
+
+.profit-calendar-dialog .icon-button:hover:not(:disabled) {
+  background: var(--surface-muted);
+}
+
+.profit-calendar-body {
+  overflow: auto;
+  padding: 14px 18px;
+}
+
+.profit-calendar-toolbar {
+  min-height: 42px;
+  margin-bottom: 12px;
+}
+
+.profit-calendar-retry:disabled {
+  visibility: hidden;
+}
+
+.profit-calendar-month-anchor {
+  position: relative;
+}
+
+.profit-calendar-month-trigger {
+  display: flex;
+  min-width: 106px;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.profit-calendar-month-trigger:hover,
+.profit-calendar-month-trigger[aria-expanded='true'] {
+  border-color: var(--border);
+  background: var(--surface-muted);
+}
+
+.profit-calendar-month-picker {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 212px;
+  padding: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+}
+
+.profit-calendar-year {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+
+.profit-calendar-year input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--surface);
+  text-align: center;
+}
+
+.profit-calendar-year-apply {
+  width: 100%;
+  height: 32px;
+}
+
+.profit-calendar-month-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.profit-calendar-month-options button {
+  min-height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.profit-calendar-month-options button:hover:not(:disabled) {
+  background: var(--surface-muted);
+}
+
+.profit-calendar-month-options button[aria-pressed='true'] {
+  color: var(--blue);
+  background: var(--surface-selected);
+  font-weight: 650;
+}
+
+.profit-calendar-month-options button:disabled {
+  color: var(--subtle);
+  cursor: default;
+}
+
+.profit-calendar-dialog .icon-button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.profit-calendar-total {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-left: auto;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.profit-calendar-total strong {
+  color: var(--text);
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.profit-calendar-total small {
+  font-size: 12px;
+}
+
+.profit-calendar-table,
+.profit-calendar-year-grid {
+  height: var(--profit-calendar-grid-height);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.profit-calendar-table {
+  overflow: auto;
+}
+
+.profit-calendar-table table {
+  width: 100%;
+  height: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.profit-calendar-table th {
+  height: 36px;
+  padding: 8px;
+  background: var(--surface-muted);
+  color: var(--muted);
+  text-align: left;
+}
+
+.profit-calendar-table td {
+  height: 58px;
+  padding: 0;
+  border-top: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.profit-calendar-table td + td {
+  border-left: 1px solid var(--border);
+}
+
+.profit-calendar-day {
+  display: flex;
+  height: 57px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 5px 7px;
+  font-variant-numeric: tabular-nums;
+}
+
+.profit-calendar-day[aria-current='date'] {
+  background: var(--surface-selected);
+}
+
+.profit-calendar-day[aria-current='date'] time {
+  color: var(--blue);
+  font-weight: 700;
+}
+
+.profit-calendar-day strong {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profit-calendar-year-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  background: var(--border);
+}
+
+.profit-calendar-month-cell {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-content: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 0;
+  background: var(--surface);
+  cursor: pointer;
+  text-align: left;
+}
+
+.profit-calendar-month-cell[aria-current='date'] {
+  background: var(--surface-selected);
+}
+
+.profit-calendar-month-cell:hover:not(:disabled) {
+  background: var(--surface-muted);
+}
+
+.profit-calendar-month-cell:focus-visible {
+  outline-offset: -2px;
+}
+
+.profit-calendar-month-cell:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.profit-calendar-month-cell span {
+  grid-row: 1;
+}
+
+.profit-calendar-month-cell strong {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.profit-calendar-month-cell small {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+:is(.profit-calendar-day, .profit-calendar-month-cell, .profit-calendar-total) strong.is-up {
+  color: var(--red);
+}
+
+:is(.profit-calendar-day, .profit-calendar-month-cell, .profit-calendar-total) strong.is-down {
+  color: var(--green);
+}
+
+.profit-calendar-day small,
+.profit-calendar-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.profit-calendar-note {
+  margin: 10px 0 0;
+}
+
+.profit-calendar-status {
+  min-height: 18px;
+  line-height: 18px;
+}

@@ -345,7 +345,7 @@
     display: none;
   }
 
-  .portfolio-summary > span {
+  .portfolio-summary > * {
     min-width: 92px;
   }
 

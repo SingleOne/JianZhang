@@ -4277,16 +4277,16 @@ html[data-theme='dark'][data-theme='dark'].tray-mode #root {
 :root[data-theme='dark'] .portfolio-summary {
   border-left: 1px solid #34445d;
 }
-:root[data-theme='dark'] .portfolio-summary > span {
+:root[data-theme='dark'] .portfolio-summary > * {
   background: #111827;
   border: 1px solid #263449;
   border-left: 3px solid #34445d;
 }
-:root[data-theme='dark'] .portfolio-summary > span.is-card-up {
+:root[data-theme='dark'] .portfolio-summary > .is-card-up {
   border-color: rgba(255, 107, 117, 0.35);
   box-shadow: 0 3px 12px rgba(0, 4, 13, 0.3);
 }
-:root[data-theme='dark'] .portfolio-summary > span.is-card-down {
+:root[data-theme='dark'] .portfolio-summary > .is-card-down {
   border-color: rgba(53, 201, 139, 0.35);
   box-shadow: 0 3px 12px rgba(0, 4, 13, 0.3);
 }

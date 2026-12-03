@@ -1,8 +1,10 @@
+import { CalendarDays } from 'lucide-react'
 import { useAppData } from '../lib/data-center/hooks'
 import { selectPortfolio } from '../lib/data-center/portfolio-selectors'
 import { MARKET_INDEX_OPTIONS } from '../shared/types'
 import { formatMoneyProfit, formatPercent, formatPrice, formatUpdateTime } from '../lib/format'
 import { AnimatedNumber } from './AnimatedNumber'
+import { AppButton } from './AppButton'
 
 function directionClass(value: number | null | undefined): string {
   if (value === null || value === undefined || value === 0) return 'is-flat'
@@ -46,7 +48,11 @@ export function MarketIndexSummary() {
     </>
   )
 }
-export function PortfolioSummaryCards() {
+export function PortfolioSummaryCards({
+  onOpenProfitCalendar
+}: {
+  onOpenProfitCalendar: () => void
+}) {
   const portfolioSummary = useAppData((snapshot) => selectPortfolio(snapshot).summary)
   return (
     <div className="portfolio-summary" aria-label="全部持仓收益汇总">
@@ -62,8 +68,16 @@ export function PortfolioSummaryCards() {
           {formatPercent(portfolioSummary.todayProfitPercent)}
         </em>
       </span>
-      <span className={cardDirectionClass(portfolioSummary.totalProfit)}>
-        <small>持仓收益</small>
+      <AppButton
+        variant="plain"
+        className={`portfolio-profit-calendar-trigger ${cardDirectionClass(portfolioSummary.totalProfit)}`}
+        aria-haspopup="dialog"
+        title="查看持仓收益日历"
+        onClick={onOpenProfitCalendar}
+      >
+        <small>
+          持仓收益 <CalendarDays size={13} aria-hidden="true" />
+        </small>
         <strong className={directionClass(portfolioSummary.totalProfit)}>
           <AnimatedNumber
             value={portfolioSummary.totalProfit}
@@ -73,7 +87,7 @@ export function PortfolioSummaryCards() {
         <em className={directionClass(portfolioSummary.profitPercent)}>
           {formatPercent(portfolioSummary.profitPercent)}
         </em>
-      </span>
+      </AppButton>
     </div>
   )
 }

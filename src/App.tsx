@@ -118,6 +118,7 @@ const StockTrackingDialog = lazy(() =>
   }))
 )
 const PortfolioPerformanceDialog = lazy(() => import('./components/PortfolioPerformanceDialog'))
+const PortfolioProfitCalendar = lazy(() => import('./components/PortfolioProfitCalendar'))
 const MarketChangeDistributionDialog = lazy(
   () => import('./components/MarketChangeDistributionDialog')
 )
@@ -152,6 +153,7 @@ type TitlebarPanelId =
   | 'settings'
   | 'ai-assistant'
   | 'portfolio-performance'
+  | 'portfolio-profit-calendar'
   | 'market-change-distribution'
   | 'account-manager'
   | 'fee-scheme-manager'
@@ -248,6 +250,10 @@ export default function App() {
 
   const closeMarketChangeDistribution = useCallback(() => {
     closeTitlebarPanel('market-change-distribution')
+  }, [closeTitlebarPanel])
+
+  const closePortfolioProfitCalendar = useCallback(() => {
+    closeTitlebarPanel('portfolio-profit-calendar')
   }, [closeTitlebarPanel])
 
   const loadDialog = useCallback((dialogId: DeferredDialogId) => {
@@ -1592,7 +1598,9 @@ export default function App() {
                   <MarketIndexSummary />
                 </div>
                 <div className="panel-heading-side">
-                  <PortfolioSummaryCards />
+                  <PortfolioSummaryCards
+                    onOpenProfitCalendar={() => setActiveTitlebarPanel('portfolio-profit-calendar')}
+                  />
                 </div>
               </div>
               {!initializing ? (
@@ -1835,6 +1843,11 @@ export default function App() {
               onSaveTradingBook={updatePosition}
               onClose={() => closeTitlebarPanel('portfolio-performance')}
             />
+          </Suspense>
+        ) : null}
+        {activeTitlebarPanel === 'portfolio-profit-calendar' ? (
+          <Suspense fallback={null}>
+            <PortfolioProfitCalendar onClose={closePortfolioProfitCalendar} />
           </Suspense>
         ) : null}
         {activeTitlebarPanel === 'ai-assistant' && aiRuntimeAvailable && AiAssistantDrawer ? (

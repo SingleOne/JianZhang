@@ -149,7 +149,7 @@
     color: var(--market-secondary);
   }
 
-  & .panel-heading :is(.market-index-card, .portfolio-summary > span, .portfolio-quality-trigger) {
+  & .panel-heading :is(.market-index-card, .portfolio-summary > *, .portfolio-quality-trigger) {
     color: var(--market-text);
     background: var(--market-control);
     border: 1px solid var(--market-border);
@@ -184,8 +184,12 @@
     border-color: var(--market-border);
   }
 
-  & .portfolio-summary > span {
+  & .portfolio-summary > * {
     padding: 7px 10px;
+  }
+
+  & .panel-heading .portfolio-summary > .portfolio-profit-calendar-trigger:hover {
+    border-color: var(--market-accent);
   }
 
   & .portfolio-summary > .is-card-up,
