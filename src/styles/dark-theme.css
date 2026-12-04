@@ -1754,6 +1754,9 @@
   background: rgba(91, 140, 255, 0.14);
   border-color: rgba(91, 140, 255, 0.48);
 }
+:root[data-theme='dark'] .chip-distribution-toggle.is-active > span {
+  background: var(--blue);
+}
 :root[data-theme='dark'] .overview-grid {
   background: var(--surface);
 }
@@ -2020,6 +2023,9 @@
 }
 :root[data-theme='dark'] .bollinger-toggle > span {
   background: var(--surface-raised);
+}
+:root[data-theme='dark'] .bollinger-toggle.is-active > span {
+  background: var(--blue);
 }
 :root[data-theme='dark'] .bollinger-toggle > span i {
   background: var(--surface);
@@ -3563,6 +3569,9 @@
 }
 :root[data-theme='dark'] .t-alert-toggle i {
   background: var(--surface-raised);
+}
+:root[data-theme='dark'] .t-alert-toggle input:checked + i {
+  background: var(--blue);
 }
 :root[data-theme='dark'] .t-alert-toggle i::after {
   background: var(--surface);
