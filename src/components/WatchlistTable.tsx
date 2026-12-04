@@ -422,8 +422,8 @@ export function WatchlistTable({
     () => adjustableColumnOrder
   )
   const {
-    draggingQuoteId,
-    dragOverQuoteId,
+    draggingId: draggingQuoteId,
+    dragOverId: dragOverQuoteId,
     handleDragStart,
     handleDragOver,
     handleDrop,

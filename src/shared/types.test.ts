@@ -82,6 +82,18 @@ describe('watchlist normalization', () => {
     ])
   })
 
+  it('preserves the saved order of custom and system groups', () => {
+    const groups = [
+      { id: 'growth', name: '成长' },
+      DEFAULT_WATCHLIST_GROUPS[2],
+      { id: 'existing-tracking-group', name: '追踪' },
+      { id: 'income', name: '红利' },
+      DEFAULT_WATCHLIST_GROUPS[0]
+    ]
+
+    expect(normalizeWatchlistGroups(groups)).toEqual(groups)
+  })
+
   it('keeps the tracking system group aligned with active profiles', () => {
     const groups = normalizeWatchlistGroups(undefined)
     const profiles = normalizeStockTrackingProfiles({

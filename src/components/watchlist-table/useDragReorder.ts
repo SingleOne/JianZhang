@@ -2,44 +2,52 @@ import { useCallback, useRef, useState, type DragEvent } from 'react'
 
 interface UseDragReorderOptions {
   disabled: boolean
-  onReorder: (sourceQuoteId: string, targetQuoteId: string) => void
+  onReorder: (sourceId: string, targetId: string) => void
 }
 
 export function useDragReorder({ disabled, onReorder }: UseDragReorderOptions) {
-  const [draggingQuoteId, setDraggingQuoteId] = useState<string | null>(null)
-  const [dragOverQuoteId, setDragOverQuoteId] = useState<string | null>(null)
-  const draggingQuoteIdRef = useRef<string | null>(null)
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [dragOverId, setDragOverId] = useState<string | null>(null)
+  const draggingIdRef = useRef<string | null>(null)
   const disabledRef = useRef(disabled)
   const onReorderRef = useRef(onReorder)
   disabledRef.current = disabled
   onReorderRef.current = onReorder
 
   const clearDragState = useCallback(() => {
-    draggingQuoteIdRef.current = null
-    setDraggingQuoteId(null)
-    setDragOverQuoteId(null)
+    draggingIdRef.current = null
+    setDraggingId(null)
+    setDragOverId(null)
   }, [])
 
-  const handleDragStart = useCallback((quoteId: string, event: DragEvent<HTMLElement>) => {
+  const handleDragStart = useCallback((id: string, event: DragEvent<HTMLElement>) => {
     event.stopPropagation()
     event.dataTransfer.effectAllowed = 'move'
-    draggingQuoteIdRef.current = quoteId
-    setDraggingQuoteId(quoteId)
+    draggingIdRef.current = id
+    setDraggingId(id)
   }, [])
 
-  const handleDragOver = useCallback((quoteId: string, event: DragEvent<HTMLTableRowElement>) => {
-    const sourceQuoteId = draggingQuoteIdRef.current
-    if (disabledRef.current || !sourceQuoteId || sourceQuoteId === quoteId) return
+  const handleDragOver = useCallback((id: string, event: DragEvent<HTMLElement>) => {
+    const sourceId = draggingIdRef.current
+    if (disabledRef.current || !sourceId || sourceId === id) return
     event.preventDefault()
-    setDragOverQuoteId(quoteId)
+    setDragOverId(id)
+  }, [])
+
+  const handleDragLeave = useCallback((id: string, event: DragEvent<HTMLElement>) => {
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) {
+      return
+    }
+    setDragOverId((current) => (current === id ? null : current))
   }, [])
 
   const handleDrop = useCallback(
-    (quoteId: string, event: DragEvent<HTMLTableRowElement>) => {
+    (id: string, event: DragEvent<HTMLElement>) => {
+      const sourceId = draggingIdRef.current
+      if (!sourceId) return
       event.preventDefault()
-      const sourceQuoteId = draggingQuoteIdRef.current
-      if (sourceQuoteId && sourceQuoteId !== quoteId) {
-        onReorderRef.current(sourceQuoteId, quoteId)
+      if (!disabledRef.current && sourceId !== id) {
+        onReorderRef.current(sourceId, id)
       }
       clearDragState()
     },
@@ -47,10 +55,11 @@ export function useDragReorder({ disabled, onReorder }: UseDragReorderOptions) {
   )
 
   return {
-    draggingQuoteId,
-    dragOverQuoteId,
+    draggingId,
+    dragOverId,
     handleDragStart,
     handleDragOver,
+    handleDragLeave,
     handleDrop,
     handleDragEnd: clearDragState
   }

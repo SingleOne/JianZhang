@@ -1159,7 +1159,7 @@
 
 .watchlist-group-list-item {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 30px;
+  grid-template-columns: 28px minmax(0, 1fr) 30px;
   align-items: center;
   border: 1px solid transparent;
   border-radius: 8px;
@@ -1170,11 +1170,39 @@
   border-color: #c5d8fb;
 }
 
-.watchlist-group-list-item > button:first-child {
+.watchlist-group-list-item.is-dragging {
+  opacity: 0.56;
+}
+
+.watchlist-group-list-item.is-drop-before {
+  box-shadow: inset 0 2px 0 var(--blue);
+}
+
+.watchlist-group-list-item.is-drop-after {
+  box-shadow: inset 0 -2px 0 var(--blue);
+}
+
+.watchlist-group-drag-handle {
+  width: 28px;
+  height: 28px;
+  color: var(--subtle);
+  cursor: grab;
+}
+
+.watchlist-group-drag-handle:not(:disabled):hover {
+  color: var(--blue);
+  background: var(--blue-soft);
+}
+
+.watchlist-group-drag-handle:not(:disabled):active {
+  cursor: grabbing;
+}
+
+.watchlist-group-select {
   min-width: 0;
   display: grid;
   gap: 2px;
-  padding: 8px 9px;
+  padding: 8px 6px 8px 2px;
   text-align: left;
   background: transparent;
   border: 0;
@@ -1195,13 +1223,13 @@
   font-size: 12px;
 }
 
-.watchlist-group-list-item > .icon-button {
+.watchlist-group-delete {
   width: 28px;
   height: 28px;
   color: #9a6470;
 }
 
-.watchlist-group-list-item > .icon-button:hover {
+.watchlist-group-delete:hover {
   color: var(--red);
   background: var(--red-soft);
 }

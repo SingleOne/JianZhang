@@ -1,5 +1,5 @@
-import { FolderPlus, Folders, Search, Trash2, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { FolderPlus, Folders, GripVertical, Search, Trash2, X } from 'lucide-react'
+import { useMemo, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import {
   isHoldingWatchlistGroup,
@@ -7,7 +7,9 @@ import {
   isTrackingWatchlistGroup
 } from '../shared/types'
 import type { StockQuote, WatchlistGroup, WatchStock } from '../shared/types'
+import { AppButton } from './AppButton'
 import { useConfirmDialog } from './ConfirmDialog'
+import { useDragReorder } from './watchlist-table/useDragReorder'
 
 interface WatchlistGroupDialogProps {
   groups: WatchlistGroup[]
@@ -16,6 +18,17 @@ interface WatchlistGroupDialogProps {
   backdropClassName?: string
   onSave: (groups: WatchlistGroup[], groupIdsByQuoteId: Record<string, string[]>) => void
   onClose: () => void
+}
+
+function moveGroup(groups: WatchlistGroup[], sourceId: string, targetId: string): WatchlistGroup[] {
+  const sourceIndex = groups.findIndex((group) => group.id === sourceId)
+  const targetIndex = groups.findIndex((group) => group.id === targetId)
+  if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return groups
+
+  const reordered = [...groups]
+  const [moved] = reordered.splice(sourceIndex, 1)
+  reordered.splice(targetIndex, 0, moved)
+  return reordered
 }
 
 export function WatchlistGroupDialog({
@@ -38,6 +51,21 @@ export function WatchlistGroupDialog({
   )
   const [newGroupName, setNewGroupName] = useState('')
   const [stockQuery, setStockQuery] = useState('')
+  const canReorder = groups.length > 1
+  const {
+    draggingId,
+    dragOverId,
+    handleDragStart,
+    handleDragOver,
+    handleDragLeave,
+    handleDrop,
+    handleDragEnd
+  } = useDragReorder({
+    disabled: !canReorder,
+    onReorder: (sourceId, targetId) =>
+      setGroups((current) => moveGroup(current, sourceId, targetId))
+  })
+  const draggingIndex = groups.findIndex((group) => group.id === draggingId)
   const quoteMap = useMemo(() => new Map(quotes.map((quote) => [quote.quoteId, quote])), [quotes])
   const selectedGroup = groups.find((group) => group.id === selectedGroupId)
   const selectedTrackingGroup = Boolean(selectedGroup && isTrackingWatchlistGroup(selectedGroup))
@@ -65,6 +93,18 @@ export function WatchlistGroupDialog({
 
   const groupStockCount = (groupId: string) =>
     stocks.filter((stock) => groupIdsByQuoteId[stock.quoteId]?.includes(groupId)).length
+
+  const moveGroupByKeyboard = (index: number, event: KeyboardEvent<HTMLButtonElement>) => {
+    const { key, currentTarget } = event
+    if (key !== 'ArrowUp' && key !== 'ArrowDown') return
+    event.preventDefault()
+    const target = groups[index + (key === 'ArrowUp' ? -1 : 1)]
+    if (!target) return
+
+    const sourceId = groups[index].id
+    setGroups((current) => moveGroup(current, sourceId, target.id))
+    requestAnimationFrame(() => currentTarget.focus())
+  }
 
   const addGroup = () => {
     const name = newGroupName.trim()
@@ -156,7 +196,7 @@ export function WatchlistGroupDialog({
             </span>
             <span>
               <strong id="watchlist-group-dialog-title">管理自选分组</strong>
-              <small>一只股票可以加入多个分组；系统分组不可改名或删除。</small>
+              <small>一只股票可加入多个分组。拖动左侧手柄可排序。系统分组不可改名或删除。</small>
             </span>
           </div>
           <button
@@ -206,32 +246,62 @@ export function WatchlistGroupDialog({
               </button>
             </div>
             <div className="watchlist-group-list">
-              {groups.map((group) => (
-                <div
-                  className={`watchlist-group-list-item ${selectedGroupId === group.id ? 'is-active' : ''}`}
-                  key={group.id}
-                >
-                  <button type="button" onClick={() => setSelectedGroupId(group.id)}>
-                    <strong>{group.name || '未命名分组'}</strong>
-                    <small>{groupStockCount(group.id)} 只股票</small>
-                  </button>
-                  {isSystemWatchlistGroup(group) ? (
-                    <span className="watchlist-system-group-badge" title="系统默认分组">
-                      系统
-                    </span>
-                  ) : (
-                    <button
-                      className="icon-button"
-                      type="button"
-                      onClick={() => deleteGroup(group)}
-                      aria-label={`删除分组 ${group.name}`}
-                      title="删除分组"
+              {groups.map((group, index) => {
+                const dropClass =
+                  dragOverId === group.id
+                    ? index < draggingIndex
+                      ? 'is-drop-before'
+                      : 'is-drop-after'
+                    : ''
+                const name = group.name || '未命名分组'
+                return (
+                  <div
+                    className={`watchlist-group-list-item ${selectedGroupId === group.id ? 'is-active' : ''} ${draggingId === group.id ? 'is-dragging' : ''} ${dropClass}`}
+                    key={group.id}
+                    onDragOver={(event) => handleDragOver(group.id, event)}
+                    onDragLeave={(event) => handleDragLeave(group.id, event)}
+                    onDrop={(event) => handleDrop(group.id, event)}
+                  >
+                    <AppButton
+                      variant="icon"
+                      className="watchlist-group-drag-handle"
+                      disabled={!canReorder}
+                      draggable={canReorder}
+                      onDragStart={(event) => handleDragStart(group.id, event)}
+                      onDragEnd={handleDragEnd}
+                      onKeyDown={(event) => moveGroupByKeyboard(index, event)}
+                      aria-label={`调整分组顺序 ${name}`}
+                      aria-keyshortcuts="ArrowUp ArrowDown"
+                      title="拖动或按上下方向键调整顺序"
                     >
-                      <Trash2 size={14} />
-                    </button>
-                  )}
-                </div>
-              ))}
+                      <GripVertical size={15} aria-hidden="true" />
+                    </AppButton>
+                    <AppButton
+                      variant="plain"
+                      className="watchlist-group-select"
+                      onClick={() => setSelectedGroupId(group.id)}
+                    >
+                      <strong>{name}</strong>
+                      <small>{groupStockCount(group.id)} 只股票</small>
+                    </AppButton>
+                    {isSystemWatchlistGroup(group) ? (
+                      <span className="watchlist-system-group-badge" title="系统默认分组">
+                        系统
+                      </span>
+                    ) : (
+                      <AppButton
+                        variant="icon"
+                        className="watchlist-group-delete"
+                        onClick={() => deleteGroup(group)}
+                        aria-label={`删除分组 ${group.name}`}
+                        title="删除分组"
+                      >
+                        <Trash2 size={14} />
+                      </AppButton>
+                    )}
+                  </div>
+                )
+              })}
               {groups.length === 0 ? (
                 <div className="watchlist-group-list-empty">新建一个分组后，即可批量添加股票。</div>
               ) : null}

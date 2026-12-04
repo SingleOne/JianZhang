@@ -246,18 +246,24 @@ export function normalizeWatchlistGroups(
     dailyScanGroup ?? { ...DEFAULT_WATCHLIST_GROUPS[0] },
     trackingGroup ?? { ...DEFAULT_WATCHLIST_GROUPS[1] },
     holdingGroup ?? { ...DEFAULT_WATCHLIST_GROUPS[2] }
-  ]
-  return [
-    ...systemGroups.map((group) => ({
-      ...group,
-      name: isDailyScanWatchlistGroup(group)
-        ? DAILY_SCAN_WATCHLIST_GROUP_NAME
-        : isTrackingWatchlistGroup(group)
-          ? TRACKING_WATCHLIST_GROUP_NAME
-          : HOLDING_WATCHLIST_GROUP_NAME
-    })),
-    ...normalized.filter((group) => !isSystemWatchlistGroup(group))
-  ]
+  ].map((group) => ({
+    ...group,
+    name: isDailyScanWatchlistGroup(group)
+      ? DAILY_SCAN_WATCHLIST_GROUP_NAME
+      : isTrackingWatchlistGroup(group)
+        ? TRACKING_WATCHLIST_GROUP_NAME
+        : HOLDING_WATCHLIST_GROUP_NAME
+  }))
+  if (!dailyScanGroup || !trackingGroup || !holdingGroup) {
+    return [...systemGroups, ...normalized.filter((group) => !isSystemWatchlistGroup(group))]
+  }
+
+  const systemGroupsById = new Map(systemGroups.map((group) => [group.id, group]))
+  return normalized.flatMap((group) => {
+    const systemGroup = systemGroupsById.get(group.id)
+    if (systemGroup) return [systemGroup]
+    return isSystemWatchlistGroup(group) ? [] : [group]
+  })
 }
 
 const STOCK_TRACKING_SOURCE_TYPES = new Set<StockTrackingSourceType>([
