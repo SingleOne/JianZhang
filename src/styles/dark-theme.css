@@ -3376,8 +3376,8 @@
 :root[data-theme='dark'] .t-settlement-preview small {
   color: var(--muted);
 }
-:root[data-theme='dark'] .t-overview-grid strong,
-:root[data-theme='dark'] .t-settlement-preview strong {
+:root[data-theme='dark'] .t-overview-grid strong:not(.is-up, .is-down),
+:root[data-theme='dark'] .t-settlement-preview strong:not(.is-up, .is-down) {
   color: var(--text);
 }
 :root[data-theme='dark'] .t-card {
@@ -3687,7 +3687,7 @@
 :root[data-theme='dark'] .t-history-list details {
   border: 1px solid var(--border);
 }
-:root[data-theme='dark'] .t-history-list summary strong {
+:root[data-theme='dark'] .t-history-list summary strong:not(.is-up, .is-down) {
   color: var(--text);
 }
 :root[data-theme='dark'] .t-history-list summary small {
