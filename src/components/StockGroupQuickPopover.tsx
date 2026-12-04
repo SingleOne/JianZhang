@@ -1,7 +1,7 @@
 import { Folders, X } from 'lucide-react'
 import type { CSSProperties, Ref } from 'react'
-import { isHoldingWatchlistGroup, isTrackingWatchlistGroup } from '../shared/types'
 import type { WatchlistGroup, WatchStock } from '../shared/types'
+import { getAutomaticWatchlistGroupDescription } from './watchlist-group-description'
 
 interface StockGroupQuickPopoverProps {
   id: string
@@ -59,10 +59,8 @@ export function StockGroupQuickPopover({
       <div className="watchlist-group-quick-list">
         {groups.map((group) => {
           const checked = Boolean(stock.groupIds?.includes(group.id))
-          const trackingGroup = isTrackingWatchlistGroup(group)
-          const holdingGroup = isHoldingWatchlistGroup(group)
-          const automaticGroup = trackingGroup || holdingGroup
-          const automaticDescription = trackingGroup ? '由追踪状态自动维护' : '由持仓数量自动维护'
+          const automaticDescription = getAutomaticWatchlistGroupDescription(group)
+          const automaticGroup = Boolean(automaticDescription)
           return (
             <label
               className={`watchlist-group-quick-row ${checked ? 'is-selected' : ''} ${automaticGroup ? 'is-readonly' : ''}`}

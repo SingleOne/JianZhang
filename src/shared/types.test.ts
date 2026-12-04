@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_WATCHLIST_GROUPS,
+  PRIORITY_WATCHLIST_GROUP_ID,
   WATCHLIST_COLUMN_ORDER_VERSION,
   getMarketIndexStocks,
   normalizeAppSettings,
@@ -13,7 +14,8 @@ import {
   normalizeWatchlistGroups,
   synchronizeWatchlistGroupMemberships,
   withLedgerTradeRecords,
-  type TTrade
+  type TTrade,
+  type WatchStock
 } from './types'
 
 const EMPTY_FEES = {
@@ -78,7 +80,8 @@ describe('watchlist normalization', () => {
     expect(normalizeWatchlistGroups([{ id: 'existing-scan-group', name: ' 异动观察 ' }])).toEqual([
       { id: 'existing-scan-group', name: '异动观察' },
       DEFAULT_WATCHLIST_GROUPS[1],
-      DEFAULT_WATCHLIST_GROUPS[2]
+      DEFAULT_WATCHLIST_GROUPS[2],
+      DEFAULT_WATCHLIST_GROUPS[3]
     ])
   })
 
@@ -87,11 +90,54 @@ describe('watchlist normalization', () => {
       { id: 'growth', name: '成长' },
       DEFAULT_WATCHLIST_GROUPS[2],
       { id: 'existing-tracking-group', name: '追踪' },
+      DEFAULT_WATCHLIST_GROUPS[3],
       { id: 'income', name: '红利' },
       DEFAULT_WATCHLIST_GROUPS[0]
     ]
 
     expect(normalizeWatchlistGroups(groups)).toEqual(groups)
+  })
+
+  it('appends the priority system group and preserves older custom groups with the same name', () => {
+    const groups = [
+      { id: 'my-priority', name: '重点关注' },
+      DEFAULT_WATCHLIST_GROUPS[2],
+      DEFAULT_WATCHLIST_GROUPS[0],
+      { id: 'another-group', name: '重点关注（自定义）' },
+      DEFAULT_WATCHLIST_GROUPS[1]
+    ]
+
+    expect(normalizeWatchlistGroups(groups)).toEqual([
+      { id: 'my-priority', name: '重点关注（自定义 2）' },
+      ...groups.slice(1),
+      { id: PRIORITY_WATCHLIST_GROUP_ID, name: '重点关注' }
+    ])
+  })
+
+  it('adds and removes priority group membership as the star changes', () => {
+    const groups = normalizeWatchlistGroups([
+      ...DEFAULT_WATCHLIST_GROUPS,
+      { id: 'bank', name: '银行' }
+    ])
+    const stock: WatchStock = {
+      code: '600000',
+      name: '浦发银行',
+      quoteId: '1.600000',
+      marketLabel: '沪A',
+      showInTaskbar: false,
+      isPriority: true,
+      showRadarSignals: true,
+      groupIds: ['bank']
+    }
+    const [starred] = synchronizeWatchlistGroupMemberships([stock], groups, {})
+    const [unstarred] = synchronizeWatchlistGroupMemberships(
+      [{ ...starred, isPriority: false }],
+      groups,
+      {}
+    )
+
+    expect(starred.groupIds).toEqual(['bank', PRIORITY_WATCHLIST_GROUP_ID])
+    expect(unstarred.groupIds).toEqual(['bank'])
   })
 
   it('keeps the tracking system group aligned with active profiles', () => {
@@ -166,6 +212,7 @@ describe('watchlist normalization', () => {
     )
 
     expect(stocks[0].groupIds).toContain(holdingGroupId)
+    expect(stocks[0].groupIds).toContain(PRIORITY_WATCHLIST_GROUP_ID)
     expect(stocks[1].groupIds).not.toContain(holdingGroupId)
   })
 

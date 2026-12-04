@@ -1,14 +1,11 @@
 import { FolderPlus, Folders, GripVertical, Search, Trash2, X } from 'lucide-react'
 import { useMemo, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import {
-  isHoldingWatchlistGroup,
-  isSystemWatchlistGroup,
-  isTrackingWatchlistGroup
-} from '../shared/types'
+import { isSystemWatchlistGroup } from '../shared/types'
 import type { StockQuote, WatchlistGroup, WatchStock } from '../shared/types'
 import { AppButton } from './AppButton'
 import { useConfirmDialog } from './ConfirmDialog'
+import { getAutomaticWatchlistGroupDescription } from './watchlist-group-description'
 import { useDragReorder } from './watchlist-table/useDragReorder'
 
 interface WatchlistGroupDialogProps {
@@ -68,9 +65,8 @@ export function WatchlistGroupDialog({
   const draggingIndex = groups.findIndex((group) => group.id === draggingId)
   const quoteMap = useMemo(() => new Map(quotes.map((quote) => [quote.quoteId, quote])), [quotes])
   const selectedGroup = groups.find((group) => group.id === selectedGroupId)
-  const selectedTrackingGroup = Boolean(selectedGroup && isTrackingWatchlistGroup(selectedGroup))
-  const selectedHoldingGroup = Boolean(selectedGroup && isHoldingWatchlistGroup(selectedGroup))
-  const selectedAutomaticGroup = selectedTrackingGroup || selectedHoldingGroup
+  const automaticDescription = selectedGroup && getAutomaticWatchlistGroupDescription(selectedGroup)
+  const selectedAutomaticGroup = Boolean(automaticDescription)
   const normalizedNames = groups.map((group) => group.name.trim().toLocaleLowerCase('zh-CN'))
   const namesInvalid =
     normalizedNames.some((name) => !name) ||
@@ -345,11 +341,9 @@ export function WatchlistGroupDialog({
                 </div>
                 <div className="watchlist-group-batch-actions">
                   <span>
-                    {selectedTrackingGroup
-                      ? `追踪分组由开始/停止追踪自动维护，当前有 ${groupStockCount(selectedGroup.id)} 只股票`
-                      : selectedHoldingGroup
-                        ? `持仓分组由持仓数量自动维护，当前有 ${groupStockCount(selectedGroup.id)} 只股票`
-                        : `当前分组已包含 ${groupStockCount(selectedGroup.id)} 只股票`}
+                    {automaticDescription
+                      ? `${selectedGroup.name}分组${automaticDescription}，当前有 ${groupStockCount(selectedGroup.id)} 只股票`
+                      : `当前分组已包含 ${groupStockCount(selectedGroup.id)} 只股票`}
                   </span>
                   <span>
                     <button

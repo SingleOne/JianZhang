@@ -183,10 +183,13 @@ export const TRACKING_WATCHLIST_GROUP_ID = 'stock-tracking'
 export const TRACKING_WATCHLIST_GROUP_NAME = '追踪'
 export const HOLDING_WATCHLIST_GROUP_ID = 'portfolio-holdings'
 export const HOLDING_WATCHLIST_GROUP_NAME = '持仓'
+export const PRIORITY_WATCHLIST_GROUP_ID = 'priority-watchlist'
+const PRIORITY_WATCHLIST_GROUP = { id: PRIORITY_WATCHLIST_GROUP_ID, name: '重点关注' }
 export const DEFAULT_WATCHLIST_GROUPS: readonly WatchlistGroup[] = [
   { id: DAILY_SCAN_WATCHLIST_GROUP_ID, name: DAILY_SCAN_WATCHLIST_GROUP_NAME },
   { id: TRACKING_WATCHLIST_GROUP_ID, name: TRACKING_WATCHLIST_GROUP_NAME },
-  { id: HOLDING_WATCHLIST_GROUP_ID, name: HOLDING_WATCHLIST_GROUP_NAME }
+  { id: HOLDING_WATCHLIST_GROUP_ID, name: HOLDING_WATCHLIST_GROUP_NAME },
+  PRIORITY_WATCHLIST_GROUP
 ]
 
 export function isDailyScanWatchlistGroup(group: WatchlistGroup): boolean {
@@ -212,11 +215,16 @@ export function isHoldingWatchlistGroup(group: WatchlistGroup): boolean {
   )
 }
 
+export function isPriorityWatchlistGroup(group: WatchlistGroup): boolean {
+  return group.id === PRIORITY_WATCHLIST_GROUP_ID
+}
+
 export function isSystemWatchlistGroup(group: WatchlistGroup): boolean {
   return (
     isDailyScanWatchlistGroup(group) ||
     isTrackingWatchlistGroup(group) ||
-    isHoldingWatchlistGroup(group)
+    isHoldingWatchlistGroup(group) ||
+    isPriorityWatchlistGroup(group)
   )
 }
 
@@ -242,7 +250,7 @@ export function normalizeWatchlistGroups(
   const dailyScanGroup = normalized.find(isDailyScanWatchlistGroup)
   const trackingGroup = normalized.find(isTrackingWatchlistGroup)
   const holdingGroup = normalized.find(isHoldingWatchlistGroup)
-  const systemGroups = [
+  const legacySystemGroups = [
     dailyScanGroup ?? { ...DEFAULT_WATCHLIST_GROUPS[0] },
     trackingGroup ?? { ...DEFAULT_WATCHLIST_GROUPS[1] },
     holdingGroup ?? { ...DEFAULT_WATCHLIST_GROUPS[2] }
@@ -254,16 +262,29 @@ export function normalizeWatchlistGroups(
         ? TRACKING_WATCHLIST_GROUP_NAME
         : HOLDING_WATCHLIST_GROUP_NAME
   }))
-  if (!dailyScanGroup || !trackingGroup || !holdingGroup) {
-    return [...systemGroups, ...normalized.filter((group) => !isSystemWatchlistGroup(group))]
-  }
-
+  const priorityGroup = { ...PRIORITY_WATCHLIST_GROUP }
+  const systemGroups = [...legacySystemGroups, priorityGroup]
   const systemGroupsById = new Map(systemGroups.map((group) => [group.id, group]))
-  return normalized.flatMap((group) => {
+  const hasLegacySystemGroups = Boolean(dailyScanGroup && trackingGroup && holdingGroup)
+  const orderedGroups = hasLegacySystemGroups
+    ? normalized
+    : [...systemGroups, ...normalized.filter((group) => !isSystemWatchlistGroup(group))]
+  const usedNames = new Set(normalized.map((group) => group.name))
+  const result = orderedGroups.flatMap((group) => {
     const systemGroup = systemGroupsById.get(group.id)
     if (systemGroup) return [systemGroup]
-    return isSystemWatchlistGroup(group) ? [] : [group]
+    if (isSystemWatchlistGroup(group)) return []
+    if (group.name !== priorityGroup.name) return [group]
+
+    let name = `${group.name}（自定义）`
+    for (let suffix = 2; usedNames.has(name); suffix += 1) {
+      name = `${group.name}（自定义 ${suffix}）`
+    }
+    usedNames.add(name)
+    return [{ ...group, name }]
   })
+  if (hasLegacySystemGroups && !usedIds.has(priorityGroup.id)) result.push(priorityGroup)
+  return result
 }
 
 const STOCK_TRACKING_SOURCE_TYPES = new Set<StockTrackingSourceType>([
@@ -398,6 +419,8 @@ export function synchronizeWatchlistGroupMemberships(
     else groupIds.delete(trackingGroupId)
     if (stock.position && stock.position.quantity > 0) groupIds.add(holdingGroupId)
     else groupIds.delete(holdingGroupId)
+    if (stock.isPriority) groupIds.add(PRIORITY_WATCHLIST_GROUP_ID)
+    else groupIds.delete(PRIORITY_WATCHLIST_GROUP_ID)
     const nextGroupIds = [...groupIds]
     if (
       stock.groupIds &&
