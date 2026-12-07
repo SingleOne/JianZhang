@@ -1000,7 +1000,12 @@ html[data-theme='dark'].tray-mode #root {
   --taskbar-tooltip-surface: #232326;
 }
 
-:root[data-theme='dark'] .taskbar-tooltip-sparkline.is-up dd {
+:root[data-theme='dark'] .taskbar-tooltip-volume-chart rect {
+  fill-opacity: 0.9;
+}
+
+:root[data-theme='dark'] .taskbar-tooltip-sparkline.is-up dd,
+:root[data-theme='dark'] .taskbar-tooltip-volume-chart .is-up {
   color: #ff6b75;
 }
 
@@ -1020,7 +1025,8 @@ html[data-theme='dark'].tray-mode #root {
   color: #51d39e;
 }
 
-:root[data-theme='dark'] .taskbar-tooltip-sparkline.is-down dd {
+:root[data-theme='dark'] .taskbar-tooltip-sparkline.is-down dd,
+:root[data-theme='dark'] .taskbar-tooltip-volume-chart .is-down {
   color: #51d39e;
 }
 
