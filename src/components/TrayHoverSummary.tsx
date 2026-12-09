@@ -217,7 +217,7 @@ export function TrayHoverSummary({ interactive = false }: { interactive?: boolea
               </div>
               <div className="tray-summary-profit">
                 <span>
-                  持仓{' '}
+                  持仓
                   <b>
                     <AnimatedNumber
                       value={positionMetrics.marketValue}
@@ -225,10 +225,10 @@ export function TrayHoverSummary({ interactive = false }: { interactive?: boolea
                         positionMetrics.marketValue,
                         positionMetrics.currency
                       )}
-                    />{' '}
-                    （{formatShares(quantity)}）
+                    />
                   </b>
                 </span>
+                <span>{formatShares(quantity)}</span>
                 <span>
                   {hasPosition ? null : '已清仓收益'}
                   <b className={valueClass(displayedTotalProfit)}>

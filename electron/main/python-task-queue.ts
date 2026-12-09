@@ -14,6 +14,8 @@ interface ProbeResult {
 }
 
 export class PythonEnvironmentError extends Error {
+  readonly commands?: string
+
   constructor(
     readonly kind: PythonEnvironmentErrorKind,
     installCommands = 'python3 -m pip install requests'
@@ -23,6 +25,7 @@ export class PythonEnvironmentError extends Error {
         ? '未检测到 Python 3，无法获取财务数据。请先安装 Python 3，安装完成后重新获取。'
         : `已检测到 Python 3，但缺少 requests 依赖。请在终端执行以下命令，完成后重新获取：\n${installCommands}`
     )
+    this.commands = kind === 'requests-missing' ? installCommands : undefined
   }
 }
 
@@ -31,7 +34,7 @@ export class PythonTaskQueue {
   private lastEnvironmentMessage = ''
 
   constructor(
-    private readonly notifyEnvironmentError: (message: string) => void,
+    private readonly notifyEnvironmentError: (message: string, commands?: string) => void,
     private readonly environmentDirectory?: string
   ) {}
 
@@ -53,7 +56,7 @@ export class PythonTaskQueue {
           reason.message !== this.lastEnvironmentMessage
         ) {
           this.lastEnvironmentMessage = reason.message
-          this.notifyEnvironmentError(reason.message)
+          this.notifyEnvironmentError(reason.message, reason.commands)
         }
         throw reason
       }

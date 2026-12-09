@@ -4,7 +4,7 @@ import {
   getStockAccountBook,
   resolveAccountSelection
 } from '../../src/shared/stock-accounts'
-import { app, dialog, Notification } from 'electron'
+import { app, clipboard, dialog, Notification } from 'electron'
 import { join } from 'node:path'
 import {
   DEFAULT_APP_SETTINGS,
@@ -758,13 +758,20 @@ if (!hasSingleInstanceLock) {
     valuationHistoryService = new ValuationHistoryService(marketCacheDirectory)
     shareholderService = new ShareholderService(marketCacheDirectory)
     const pythonTaskQueue = new PythonTaskQueue(
-      (message) => {
-        void dialog.showMessageBox({
-          type: 'warning',
-          title: 'Python 环境不可用',
-          message,
-          buttons: ['知道了']
-        })
+      (message, commands) => {
+        void dialog
+          .showMessageBox({
+            type: 'warning',
+            title: 'Python 环境不可用',
+            message,
+            buttons: commands ? ['知道了', '复制命令'] : ['知道了'],
+            defaultId: 0,
+            cancelId: 0,
+            noLink: true
+          })
+          .then(({ response }) => {
+            if (response === 1 && commands) clipboard.writeText(commands)
+          })
       },
       join(app.getPath('userData'), 'python-env')
     )

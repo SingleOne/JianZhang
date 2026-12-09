@@ -146,6 +146,7 @@ describe('Python environment detection', () => {
     const probeArgs = spawn.mock.calls.find(([command]) => command === 'python')![1] as string[]
     expect(probeArgs.at(-1)).toContain('sys.version_info[0] != 3')
     expect(notify).toHaveBeenCalledOnce()
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('未检测到 Python 3'), undefined)
   })
 
   it('does not mistake an unlaunchable executable for a usable Python', async () => {
@@ -162,15 +163,16 @@ describe('Python environment detection', () => {
 
   it('suggests an isolated environment when requests is absent from a managed Python', async () => {
     results['/opt/homebrew/bin/python3'] = 3
+    const commands =
+      "/opt/homebrew/bin/python3 -m venv '/data/Application Support/python-env'\n'/data/Application Support/python-env/bin/python3' -m pip install requests"
 
     await expect(
       run(new PythonTaskQueue(notify, '/data/Application Support/python-env'))
     ).rejects.toMatchObject({
       kind: 'requests-missing',
-      message: expect.stringContaining(
-        "/opt/homebrew/bin/python3 -m venv '/data/Application Support/python-env'\n'/data/Application Support/python-env/bin/python3' -m pip install requests"
-      )
+      message: expect.stringContaining(commands)
     })
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining(commands), commands)
     expect(spawn.mock.calls.every(([, args]) => (args as string[]).includes('-c'))).toBe(true)
   })
 
@@ -181,7 +183,10 @@ describe('Python environment detection', () => {
       kind: 'requests-missing',
       message: expect.stringContaining('/data/python-env/bin/python3 -m pip install requests')
     })
-    expect(notify.mock.calls[0][0]).not.toContain('-m venv')
+    expect(notify).toHaveBeenCalledWith(
+      expect.any(String),
+      '/data/python-env/bin/python3 -m pip install requests'
+    )
   })
 
   it('uses py -3 in the Windows installation hint when that is the detected runtime', async () => {

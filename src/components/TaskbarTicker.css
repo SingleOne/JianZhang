@@ -101,6 +101,10 @@ html.tray-mode #root {
   font-variant-numeric: tabular-nums;
 }
 
+html.tray-mode .tray-summary-item {
+  align-content: start;
+}
+
 .tray-summary-heading,
 .tray-summary-profit,
 .tray-summary-t {
@@ -147,8 +151,12 @@ html.tray-mode #root {
   font-weight: 600;
 }
 
+.tray-summary-profit,
 .tray-summary-t {
   gap: 10px;
+}
+
+.tray-summary-t {
   overflow: hidden;
   font-size: 12px;
 }
