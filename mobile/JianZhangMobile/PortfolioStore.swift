@@ -17,7 +17,22 @@ final class PortfolioStore {
 
     @ObservationIgnored private var quoteFlight: QuoteFlight?
     @ObservationIgnored private var marketFlight: Task<Void, Never>?
-    private(set) var marketIndices: [MarketQuoteTarget] = []
+    @ObservationIgnored private var requestedMarketIndexIDs: [String] = []
+    private(set) var marketIndexCatalog: MarketIndexCatalog?
+    private(set) var marketIndexSelectionError: String?
+
+    var selectedMarketIndexIDs: [String] {
+        if let selection = snapshot?.marketIndexSelection,
+           selection.updatedAt > (portfolio?.marketIndexChangedAt ?? 0) {
+            return selection.marketIndexIds
+        }
+        return portfolio?.marketIndexIds ?? marketIndexCatalog?.defaults ?? []
+    }
+
+    var marketIndices: [MarketQuoteTarget] {
+        let selected = Set(selectedMarketIndexIDs)
+        return marketIndexCatalog?.options.filter { selected.contains($0.id) }.map(\.quoteTarget) ?? []
+    }
     private(set) var marketQuotes: [String: MarketQuote] = [:]
     private(set) var marketQuoteError: String?
     private(set) var refreshingMarketQuotes = false
@@ -29,6 +44,7 @@ final class PortfolioStore {
         let gistID: String
         var ledger: String
         var research: String?
+        var marketIndexSelection: MarketIndexSelection?
         var tag: String?
         var quotes: [MarketQuote]
         var pendingTrades: [MobileLedgerChange]?
@@ -140,6 +156,7 @@ final class PortfolioStore {
         if credentials?.password != configuration.password { updated.publishedTradeIDs = [] }
         updated.ledger = result.ledger
         updated.research = result.research
+        updated.marketIndexSelection = result.marketIndexSelection
         updated.tag = result.tag
         var connected = connection
         connected.credentials = configuration
@@ -166,6 +183,10 @@ final class PortfolioStore {
 
     func marketDistribution() async throws -> MarketDistributionSummary {
         try await quoteClient.marketDistribution(kernel: kernel)
+    }
+
+    func marketTurnoverHistory() async throws -> MarketTurnoverHistory {
+        try await quoteClient.marketTurnoverHistory(kernel: kernel)
     }
 
     func marketFunds() async throws -> MarketFundsSummary {
@@ -223,12 +244,54 @@ final class PortfolioStore {
         return try await quoteClient.fetch([target], kernel: kernel).first
     }
 
+    func loadMarketIndexCatalog() async {
+        guard marketIndexCatalog == nil else { return }
+        do {
+            marketIndexCatalog = try await kernel.marketIndexCatalog()
+            marketIndexSelectionError = nil
+        } catch {
+            if !Task.isCancelled { marketIndexSelectionError = error.localizedDescription }
+        }
+    }
+
+    func saveMarketIndexSelection(_ ids: Set<String>) async throws {
+        try await lockLedger()
+        defer { isRefreshing = false }
+        guard let credentials, let account = connection.account else {
+            throw MobileError.message("请先登录 GitHub 并连接 Gist")
+        }
+        // A new backup can invalidate the phone's saved password or carry a newer selection.
+        try await refreshLedger(credentials, account: account)
+        guard var snapshot, let marketIndexCatalog else {
+            throw MobileError.message("尚未读取指数选项")
+        }
+        let selection = MarketIndexSelection(
+            gistId: credentials.gistID,
+            marketIndexIds: marketIndexCatalog.options.map(\.id).filter { ids.contains($0) },
+            updatedAt: max(Int64(Date().timeIntervalSince1970 * 1000),
+                           max(portfolio?.marketIndexChangedAt ?? 0, snapshot.marketIndexSelection?.updatedAt ?? 0) + 1)
+        )
+        try await GistBackup(kernel: kernel).uploadMarketIndexSelection(
+            selection, credentials: credentials, account: account
+        )
+        snapshot.marketIndexSelection = selection
+        snapshot.tag = nil
+        try save(snapshot)
+        self.snapshot = snapshot
+    }
+
     func refreshMarketIndices() async {
-        if let marketFlight {
+        await loadMarketIndexCatalog()
+        while let marketFlight {
             await marketFlight.value
+            if !Task.isCancelled, marketIndices.map(\.id) != requestedMarketIndexIDs { continue }
             return
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, marketIndexCatalog != nil else { return }
+        let indices = marketIndices
+        requestedMarketIndexIDs = indices.map(\.id)
+        marketQuoteError = nil
+        guard !indices.isEmpty else { return }
         let task = Task {
             defer {
                 refreshingMarketQuotes = false
@@ -236,10 +299,7 @@ final class PortfolioStore {
             }
             refreshingMarketQuotes = true
             do {
-                if marketIndices.isEmpty {
-                    marketIndices = try await kernel.marketIndexTargets()
-                }
-                let quotes = try await quoteClient.fetch(marketIndices, kernel: kernel)
+                let quotes = try await quoteClient.fetch(indices, kernel: kernel)
                 for quote in quotes {
                     if let previous = parseQuoteDate(marketQuotes[quote.quoteId]?.dataAt),
                        !(parseQuoteDate(quote.dataAt).map { $0 >= previous } ?? false) {
@@ -306,7 +366,8 @@ final class PortfolioStore {
                                ignoreTag: Bool = false) async throws {
         // Reload unchanged Gists once when the local cache predates the current ledger settings.
         let canUseTag = portfolio?.supportsTrading == true && portfolio?.quoteRefreshSettings != nil &&
-            portfolio?.hasTradingFeeSettings == true && snapshot?.research != nil
+            portfolio?.hasTradingFeeSettings == true && portfolio?.marketIndexIds != nil &&
+            snapshot?.research != nil
         let previousTag = canUseTag && !ignoreTag ? snapshot?.tag : nil
         guard let result = try await GistBackup(kernel: kernel).download(
             credentials, account: account, previousTag: previousTag
@@ -314,6 +375,7 @@ final class PortfolioStore {
         var updated = snapshot ?? Snapshot(gistID: credentials.gistID, ledger: result.ledger, tag: nil, quotes: [])
         updated.ledger = result.ledger
         updated.research = result.research
+        updated.marketIndexSelection = result.marketIndexSelection
         updated.tag = result.tag
         try await apply(updated)
     }

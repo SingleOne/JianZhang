@@ -13,6 +13,12 @@ struct QuoteRefreshSettingsView: View {
             Form {
                 LiveActivitySettingsSection(store: store)
 
+                Section("市场") {
+                    NavigationLink("显示的指数") {
+                        MarketIndexSettingsView(store: store)
+                    }
+                }
+
                 Section {
                     Toggle("自动刷新行情", isOn: $store.quoteRefreshSettings.enabled)
                     Picker("自动刷新范围", selection: $store.quoteRefreshSettings.scope) {
@@ -78,6 +84,89 @@ struct QuoteRefreshSettingsView: View {
         Stepper(value: seconds, in: QuoteRefreshSettings.intervalRange, step: 1) {
             LabeledContent(title, value: "\(seconds.wrappedValue.formatted(.number.precision(.fractionLength(0...2)))) 秒")
                 .monospacedDigit()
+        }
+    }
+}
+
+private struct MarketIndexSettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: Set<String>?
+    @State private var saving = false
+    @State private var error: String?
+    let store: PortfolioStore
+
+    private var selection: Set<String> { draft ?? Set(store.selectedMarketIndexIDs) }
+    private var connected: Bool { store.isSignedInToGitHub && !store.configuredGist.isEmpty }
+    private var hasSyncedSettings: Bool { store.portfolio?.marketIndexIds != nil }
+
+    var body: some View {
+        Form {
+            if let catalog = store.marketIndexCatalog {
+                ForEach(MarketIndexCatalog.markets, id: \.id) { market in
+                    Section(market.title) {
+                        ForEach(catalog.options.filter { $0.market == market.id }) { option in
+                            Toggle(option.name, isOn: Binding(
+                                get: { selection.contains(option.id) },
+                                set: { enabled in
+                                    var updated = selection
+                                    if enabled { updated.insert(option.id) } else { updated.remove(option.id) }
+                                    draft = updated
+                                }
+                            ))
+                        }
+                    }
+                }
+                .disabled(saving || !connected || !hasSyncedSettings)
+            } else if let error = store.marketIndexSelectionError {
+                Text(error).foregroundStyle(.secondary)
+                Button("重试") { Task { await store.loadMarketIndexCatalog() } }
+            } else {
+                ProgressView("正在读取指数")
+            }
+
+            if !connected || !hasSyncedSettings || error != nil || saving {
+                Section {
+                    if saving { ProgressView("正在保存到 Gist") }
+                    if let error { Text(error).foregroundStyle(.secondary) }
+                    if !connected {
+                        Text("请先在设置中登录 GitHub 并连接 Gist。")
+                            .foregroundStyle(.secondary)
+                    } else if !hasSyncedSettings {
+                        if let error = store.ledgerSyncError {
+                            Text(error).foregroundStyle(.secondary)
+                            Button("重试同步指数设置") { Task { await store.synchronizeLedger() } }
+                        } else {
+                            ProgressView("正在同步指数设置")
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("显示的指数")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("保存") {
+                    let selected = selection
+                    saving = true
+                    error = nil
+                    Task {
+                        defer { saving = false }
+                        do {
+                            try await store.saveMarketIndexSelection(selected)
+                            dismiss()
+                        } catch {
+                            self.error = error.localizedDescription
+                        }
+                    }
+                }
+                .disabled(saving || !connected || !hasSyncedSettings || store.marketIndexCatalog == nil ||
+                          selection == Set(store.selectedMarketIndexIDs))
+            }
+        }
+        .task {
+            await store.loadMarketIndexCatalog()
+            if connected && !hasSyncedSettings { await store.synchronizeLedger() }
         }
     }
 }

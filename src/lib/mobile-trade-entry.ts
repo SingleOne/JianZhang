@@ -106,6 +106,7 @@ export interface MobileTradeConflict {
 
 export interface MobileTradeImportResult {
   imported: number
+  marketIndexSettingsUpdated?: boolean
   alreadyRecorded: number
   conflicts: MobileTradeConflict[]
 }

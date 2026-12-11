@@ -176,27 +176,30 @@ describe('UserDataBackupService', () => {
     expect(document.aiApiKeys).toEqual({ openai: 'openai-key' })
   })
 
-  it('binds a prepared GitHub import to the downloaded remote version', () => {
-    const directory = temporaryDirectory()
-    const service = new UserDataBackupService(directory)
-    const document = service.create(state(), '14.0.0', {})
-    const prepared = service.prepare(document, 'version-1')
-    let localDataTouched = false
+  it.each(['github:backup-hash:other-index-hash', 'gitee:backup-hash:index-hash'])(
+    'rejects a prepared Gist import when the downloaded source or version differs (%s)',
+    (sourceVersion) => {
+      const directory = temporaryDirectory()
+      const service = new UserDataBackupService(directory)
+      const document = service.create(state(), '14.0.0', {})
+      const prepared = service.prepare(document, 'github:backup-hash:index-hash')
+      let localDataTouched = false
 
-    expect(() =>
-      service.apply(prepared.importId, {
-        currentApiKeys: {},
-        replaceState: (nextState) => nextState,
-        createStateRecoveryPoint: () => {
-          localDataTouched = true
-        },
-        restoreStateRecoveryPoint: () => state(),
-        replaceAiApiKeys: () => undefined,
-        sourceVersion: 'version-2'
-      })
-    ).toThrow('与下载版本不一致')
-    expect(localDataTouched).toBe(false)
-  })
+      expect(() =>
+        service.apply(prepared.importId, {
+          currentApiKeys: {},
+          replaceState: (nextState) => nextState,
+          createStateRecoveryPoint: () => {
+            localDataTouched = true
+          },
+          restoreStateRecoveryPoint: () => state(),
+          replaceAiApiKeys: () => undefined,
+          sourceVersion
+        })
+      ).toThrow('来源或版本与下载记录不一致')
+      expect(localDataTouched).toBe(false)
+    }
+  )
 
   it.each([false, true])(
     'restores retained data and preserves local excluded data (legacy: %s)',

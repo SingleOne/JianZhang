@@ -49,9 +49,12 @@ actor PortfolioKernel {
         return Set(try JSONDecoder().decode([String].self, from: Data(result.utf8)))
     }
 
-    func marketIndexTargets() throws -> [MarketQuoteTarget] {
-        let result = try string("marketIndexTargets", arguments: [])
-        return try JSONDecoder().decode([MarketQuoteTarget].self, from: Data(result.utf8))
+    func marketIndexCatalog() throws -> MarketIndexCatalog {
+        try decoded("marketIndexCatalog", arguments: [])
+    }
+
+    func readMarketIndexSelection(_ data: Data, gistID: String) throws -> MarketIndexSelection? {
+        try decoded("readMarketIndexSelection", arguments: [String(decoding: data, as: UTF8.self), gistID])
     }
 
     func readMarketDistribution(_ data: Data) throws -> MarketDistributionSummary {
@@ -64,6 +67,25 @@ actor PortfolioKernel {
 
     func marketFundsQuoteIDs() throws -> String {
         try string("marketFundsQuoteIDs", arguments: [])
+    }
+
+    func marketTurnoverQuery() throws -> MarketTurnoverQuery {
+        try decoded("marketTurnoverQuery", arguments: [])
+    }
+
+    func readEastmoneyDailyTurnover(_ data: Data, quoteId: String) throws -> [MarketTurnoverHistory.Point] {
+        try decoded("readEastmoneyDailyTurnover", arguments: [String(decoding: data, as: UTF8.self), quoteId])
+    }
+
+    func readTencentMarketTurnover(_ data: Data, symbol: String) throws -> [MarketTurnoverHistory.Point] {
+        try decoded("readTencentMarketTurnover", arguments: [String(decoding: data, as: UTF8.self), symbol])
+    }
+
+    func marketTurnoverHistory(_ shanghai: [MarketTurnoverHistory.Point], _ shenzhen: [MarketTurnoverHistory.Point],
+                               source: QuoteSource, asOf: Date) throws -> MarketTurnoverHistory {
+        try decoded("marketTurnoverHistory", arguments: [
+            try encoded(shanghai), try encoded(shenzhen), source.rawValue, asOf.timeIntervalSince1970 * 1000
+        ])
     }
 
     func portfolioLedger(_ ledger: String, pending: [MobileLedgerChange]) throws -> [PortfolioLedgerRow] {
@@ -204,6 +226,8 @@ struct Portfolio: Decodable {
     let stocks: [Stock]
     let supportsTrading: Bool
     let hasTradingFeeSettings: Bool
+    let marketIndexIds: [String]?
+    let marketIndexChangedAt: Int64?
     let acknowledgedTradeIDs: [String]
     let tradeConflicts: [TradeConflict]
 

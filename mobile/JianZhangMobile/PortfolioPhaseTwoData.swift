@@ -1,5 +1,33 @@
 import Foundation
 
+struct MarketIndexCatalog: Decodable, Sendable {
+    struct Option: Decodable, Identifiable, Sendable {
+        let id: String
+        let quoteId: String
+        let code: String
+        let name: String
+        let market: String
+
+        var quoteTarget: MarketQuoteTarget {
+            MarketQuoteTarget(quoteId: quoteId, code: code, name: name, market: market)
+        }
+    }
+
+    static let markets = [(id: "CN", title: "A 股"), (id: "HK", title: "港股"), (id: "US", title: "美股")]
+
+    let defaults: [String]
+    let options: [Option]
+}
+
+struct MarketIndexSelection: Codable, Sendable {
+    static let filename = "jianzhang-market-indices.json"
+
+    var version = 1
+    let gistId: String
+    let marketIndexIds: [String]
+    let updatedAt: Int64
+}
+
 struct MarketDistributionSummary: Decodable, Sendable {
     struct Bucket: Decodable, Identifiable, Sendable {
         let label: String
@@ -26,6 +54,35 @@ struct MarketFundsSummary: Decodable, Sendable {
     let mainInflow: Double
     let mainOutflow: Double
     let mainNetInflow: Double
+}
+
+struct MarketTurnoverQuery: Decodable, Sendable {
+    let shanghai: String
+    let shenzhen: String
+    let limit: Int
+}
+
+struct MarketTurnoverHistory: Decodable, Sendable {
+    struct Point: Codable, Identifiable, Sendable {
+        let date: String
+        let amount: Double
+
+        var id: String { date }
+        var hundredMillions: Double { amount / 100_000_000 }
+    }
+
+    let source: QuoteSource
+    let fetchedAt: String
+    let ranges: [Int]
+    let points: [Point]
+
+    var sourceLabel: String {
+        switch source {
+        case .eastmoney: "东方财富历史行情"
+        case .eastmoneyMirror: "东方财富历史行情（镜像）"
+        case .tencent: "腾讯近五日分时"
+        }
+    }
 }
 
 struct PortfolioLedgerRow: Decodable, Identifiable {

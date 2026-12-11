@@ -4,11 +4,10 @@ struct MarketOverviewView: View {
     let store: PortfolioStore
     let active: Bool
 
-    private let markets = [
-        (id: "CN", title: "A 股"),
-        (id: "HK", title: "港股"),
-        (id: "US", title: "美股")
-    ]
+    private struct Refresh: Equatable {
+        let active: Bool
+        let selection: [String]
+    }
 
     var body: some View {
         List {
@@ -32,10 +31,14 @@ struct MarketOverviewView: View {
                     }
                 }
             }
-            if store.marketIndices.isEmpty && store.marketQuoteError == nil {
-                ProgressView("正在读取指数行情")
+            if let error = store.marketIndexSelectionError {
+                Text(error).font(.footnote).foregroundStyle(.secondary)
+            } else if store.marketIndexCatalog == nil {
+                ProgressView("正在读取指数配置")
+            } else if store.marketIndices.isEmpty {
+                Text("未选择显示的指数").foregroundStyle(.secondary)
             }
-            ForEach(markets, id: \.id) { market in
+            ForEach(MarketIndexCatalog.markets, id: \.id) { market in
                 let indices = store.marketIndices.filter { $0.market == market.id }
                 if !indices.isEmpty {
                     Section(market.title) {
@@ -50,16 +53,12 @@ struct MarketOverviewView: View {
         .monospacedDigit()
         .navigationTitle("市场")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("刷新指数", systemImage: "arrow.clockwise") {
-                    Task { await store.refreshMarketIndices() }
-                }
-                .disabled(store.refreshingMarketQuotes)
-            }
+        .refreshable {
+            let current = store.selectedMarketIndexIDs
+            await store.synchronizeLedger()
+            if store.selectedMarketIndexIDs == current { await store.refreshMarketIndices() }
         }
-        .refreshable { await store.refreshMarketIndices() }
-        .task(id: active) {
+        .task(id: Refresh(active: active, selection: store.selectedMarketIndexIDs)) {
             if active { await store.refreshMarketIndices() }
         }
     }

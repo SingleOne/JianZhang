@@ -7,9 +7,17 @@ import {
   profitCalendar,
   profitCalendarPlan,
   readMarketDistribution,
-  readMarketFunds
+  readMarketFunds,
+  readEastmoneyDailyTurnover,
+  readTencentMarketTurnover,
+  marketTurnoverHistory
 } from './portfolio-phase-two'
-import { EASTMONEY_MARKET_OVERVIEW_QUOTE_IDS } from '../../src/shared/market-funds-flow'
+import {
+  A_SHARE_TURNOVER_QUOTE_IDS,
+  EASTMONEY_MARKET_OVERVIEW_QUOTE_IDS,
+  MARKET_TURNOVER_LIMIT,
+  MARKET_TURNOVER_RANGES
+} from '../../src/shared/market-funds-flow'
 import { chartRefreshSeconds, readStockChart } from './charts'
 import {
   applyMobileTrade,
@@ -47,9 +55,11 @@ import { getBatchTrades, getTradeAllocations } from '../../src/lib/trade-records
 import { listAccountsForMarket, listStockAccountBooks } from '../../src/shared/stock-accounts'
 import { currencyForMarket, marketFromQuoteId } from '../../src/shared/stock-market'
 import { batchCalibrationProfit, getStockTBatches } from '../../src/shared/stock-t-batches'
+import { parseMarketIndexSelection } from '../../src/shared/market-index-sync'
 import {
   DEFAULT_APP_SETTINGS,
-  getMarketIndexStocks,
+  DEFAULT_MARKET_INDEX_IDS,
+  MARKET_INDEX_OPTIONS,
   type AppState,
   type KlineBar,
   type StockQuote,
@@ -103,6 +113,8 @@ function projectLedger(document: JianzhangUserDataBackupDocument) {
       autoRefreshQuoteScope: state.settings.autoRefreshQuoteScope,
       priorityRefreshSeconds: state.settings.priorityRefreshSeconds,
       regularRefreshSeconds: state.settings.regularRefreshSeconds,
+      marketIndexIds: state.settings.marketIndexIds,
+      marketIndexChangedAt: state.settings.marketIndexChangedAt,
       exchangeRates: state.settings.exchangeRates,
       tTradingFees: state.settings.tTradingFees,
       marketTradeFees: state.settings.marketTradeFees,
@@ -209,12 +221,14 @@ function parseMobileState(ledger: string): AppState & {
   exportedAt: string
   hasDesktopRefreshSettings: boolean
   hasTradingFeeSettings: boolean
+  hasMarketIndexSettings: boolean
 } {
   const value = JSON.parse(ledger)
   return {
     ...value,
     hasDesktopRefreshSettings: typeof value.settings?.autoRefreshQuotes === 'boolean',
     hasTradingFeeSettings: Boolean(value.settings?.tTradingFees && value.settings?.marketTradeFees),
+    hasMarketIndexSettings: Array.isArray(value.settings?.marketIndexIds),
     settings: { ...DEFAULT_APP_SETTINGS, ...value.settings },
     watchlistGroups: [],
     stockTrackingProfiles: {},
@@ -372,6 +386,8 @@ function calculate(
     quoteMarketCalendar: JSON.stringify(state.settings.tradingCalendar.markets),
     supportsTrading: base.securitiesAccounts !== undefined,
     hasTradingFeeSettings: base.hasTradingFeeSettings,
+    marketIndexIds: base.hasMarketIndexSettings ? base.settings.marketIndexIds : undefined,
+    marketIndexChangedAt: base.settings.marketIndexChangedAt,
     acknowledgedTradeIDs: trades.filter(({ id }) => receipts.has(id)).map(({ id }) => id),
     tradeConflicts: conflicts,
     summary,
@@ -411,14 +427,35 @@ Object.assign(globalThis, {
     readMarketDistribution,
     readMarketFunds,
     marketFundsQuoteIDs: () => EASTMONEY_MARKET_OVERVIEW_QUOTE_IDS.join(','),
+    marketTurnoverQuery: () =>
+      JSON.stringify({
+        shanghai: A_SHARE_TURNOVER_QUOTE_IDS[0],
+        shenzhen: A_SHARE_TURNOVER_QUOTE_IDS[1],
+        limit: MARKET_TURNOVER_LIMIT + 1
+      }),
+    readEastmoneyDailyTurnover,
+    readTencentMarketTurnover,
+    marketTurnoverHistory: (
+      shanghai: string,
+      shenzhen: string,
+      source: Parameters<typeof marketTurnoverHistory>[2],
+      asOf: number
+    ) =>
+      JSON.stringify({
+        ...marketTurnoverHistory(shanghai, shenzhen, source, asOf),
+        ranges: MARKET_TURNOVER_RANGES
+      }),
     readPortfolioLedger,
     readProfitCalendarPlan,
     readProfitCalendar,
     readTencentQuotes,
     marketOpenQuoteIds,
-    marketIndexTargets: () => JSON.stringify(getMarketIndexStocks([
-      'shanghai', 'shenzhen', 'chinext', 'hsi', 'hstech', 'hscei', 'nasdaq', 'sp500', 'dow-jones'
-    ])),
+    marketIndexCatalog: () => JSON.stringify({
+      defaults: DEFAULT_MARKET_INDEX_IDS,
+      options: MARKET_INDEX_OPTIONS
+    }),
+    readMarketIndexSelection: (content: string, gistId: string) =>
+      JSON.stringify(parseMarketIndexSelection(content, gistId) ?? null),
     readStockChart,
     chartRefreshSeconds: (period: Parameters<typeof chartRefreshSeconds>[0]) =>
       String(chartRefreshSeconds(period)),

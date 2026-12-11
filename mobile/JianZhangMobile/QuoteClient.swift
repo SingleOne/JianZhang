@@ -132,6 +132,63 @@ struct QuoteClient {
         }
     }
 
+    func marketTurnoverHistory(kernel: PortfolioKernel) async throws -> MarketTurnoverHistory {
+        let asOf = Date()
+        let query = try await kernel.marketTurnoverQuery()
+        do {
+            async let shanghai = eastmoneyDailyTurnover(query.shanghai, limit: query.limit, kernel: kernel)
+            async let shenzhen = eastmoneyDailyTurnover(query.shenzhen, limit: query.limit, kernel: kernel)
+            let (left, right) = try await (shanghai, shenzhen)
+            let source: QuoteSource = left.source == .eastmoneyMirror || right.source == .eastmoneyMirror
+                ? .eastmoneyMirror : .eastmoney
+            return try await kernel.marketTurnoverHistory(left.points, right.points, source: source, asOf: asOf)
+        } catch {
+            try Task.checkCancellation()
+            async let shanghai = tencentDailyTurnover(query.shanghai, kernel: kernel)
+            async let shenzhen = tencentDailyTurnover(query.shenzhen, kernel: kernel)
+            return try await kernel.marketTurnoverHistory(shanghai, shenzhen, source: .tencent, asOf: asOf)
+        }
+    }
+
+    private func eastmoneyDailyTurnover(_ quoteId: String, limit: Int, kernel: PortfolioKernel) async throws
+        -> (points: [MarketTurnoverHistory.Point], source: QuoteSource) {
+        let parameters = [
+            "secid": quoteId, "klt": "101", "fqt": "0", "lmt": String(limit), "end": "20500101",
+            "fields1": "f1,f2,f3,f4,f5,f6", "fields2": "f51,f52,f53,f54,f55,f56,f57"
+        ]
+        let path = "/api/qt/stock/kline/get"
+        do {
+            let points = try await eastmoney.fetch(
+                marketRequest(host: "push2his.eastmoney.com", path: path, parameters: parameters)
+            ) { data in
+                try await kernel.readEastmoneyDailyTurnover(data, quoteId: quoteId)
+            }
+            return (points, .eastmoney)
+        } catch {
+            try Task.checkCancellation()
+            let points = try await eastmoney.fetch(
+                marketRequest(host: "push2delay.eastmoney.com", path: path, parameters: parameters)
+            ) { data in
+                try await kernel.readEastmoneyDailyTurnover(data, quoteId: quoteId)
+            }
+            return (points, .eastmoneyMirror)
+        }
+    }
+
+    private func tencentDailyTurnover(_ quoteId: String, kernel: PortfolioKernel) async throws -> [MarketTurnoverHistory.Point] {
+        guard let symbol = Self.tencentSymbol(for: quoteId) else {
+            throw MobileError.message("无法识别沪深 A 股指数")
+        }
+        var request = marketRequest(host: "web.ifzq.gtimg.cn", path: "/appstock/app/day/query",
+                                    parameters: ["code": symbol])
+        request.setValue("https://gu.qq.com/", forHTTPHeaderField: "Referer")
+        let (data, response) = try await session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw MobileError.message("腾讯历史成交额暂不可用")
+        }
+        return try await kernel.readTencentMarketTurnover(data, symbol: symbol)
+    }
+
     private func marketRequest(host: String, path: String, parameters: [String: String]) -> URLRequest {
         var components = URLComponents()
         components.scheme = "https"

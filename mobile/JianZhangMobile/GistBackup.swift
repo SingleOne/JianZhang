@@ -86,6 +86,7 @@ struct GistBackup {
     struct Download {
         let ledger: String
         let research: String
+        let marketIndexSelection: MarketIndexSelection?
         let tag: String?
     }
 
@@ -100,6 +101,42 @@ struct GistBackup {
             throw MobileError.message("这个 Gist 没有见涨的加密备份")
         }
 
+        let plain = try await open(file, credentials: credentials, account: account)
+        let backup = try await kernel.readMobileBackup(plain)
+        var selection: MarketIndexSelection?
+        var tag = response.value(forHTTPHeaderField: "ETag")
+        if let settingsFile = gist.files[MarketIndexSelection.filename] {
+            do {
+                let content = try await open(settingsFile, credentials: credentials, account: account)
+                selection = try await kernel.readMarketIndexSelection(content, gistID: credentials.gistID)
+            } catch {
+                try Task.checkCancellation()
+                // The ledger can still be restored if the independent settings file is unreadable.
+                tag = nil
+            }
+        }
+        return Download(
+            ledger: backup.ledger,
+            research: backup.research,
+            marketIndexSelection: selection,
+            tag: tag
+        )
+    }
+
+    func uploadTrades(_ trades: [MobileLedgerChange], deviceID: String,
+                      credentials: GistCredentials, account: GitHubAccount) async throws {
+        let journal = MobileTradeJournal(gistId: credentials.gistID, trades: trades)
+        try await upload(journal, file: "jianzhang-mobile-trades-\(deviceID).json",
+                         credentials: credentials, account: account, operation: "上传手机账本变更")
+    }
+
+    func uploadMarketIndexSelection(_ selection: MarketIndexSelection,
+                                    credentials: GistCredentials, account: GitHubAccount) async throws {
+        try await upload(selection, file: MarketIndexSelection.filename,
+                         credentials: credentials, account: account, operation: "保存市场指数设置")
+    }
+
+    private func open(_ file: File, credentials: GistCredentials, account: GitHubAccount) async throws -> Data {
         let encrypted: Data
         if file.truncated != true, let content = file.content {
             encrypted = Data(content.utf8)
@@ -110,30 +147,21 @@ struct GistBackup {
             let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
             (encrypted, _) = try await api.send(request, token: account.token, operation: "下载 Gist 备份文件")
         }
-
         let envelope = try JSONDecoder().decode(EncryptedBackup.self, from: encrypted)
-        let plain = try await envelope.open(password: credentials.password, kernel: kernel)
-        let backup = try await kernel.readMobileBackup(plain)
-        return Download(
-            ledger: backup.ledger,
-            research: backup.research,
-            tag: response.value(forHTTPHeaderField: "ETag")
-        )
+        return try await envelope.open(password: credentials.password, kernel: kernel)
     }
 
-    func uploadTrades(_ trades: [MobileLedgerChange], deviceID: String,
-                      credentials: GistCredentials, account: GitHubAccount) async throws {
-        let journal = MobileTradeJournal(gistId: credentials.gistID, trades: trades)
-        let plain = try JSONEncoder().encode(journal)
+    private func upload(_ value: some Encodable, file: String, credentials: GistCredentials,
+                        account: GitHubAccount, operation: String) async throws {
+        let plain = try JSONEncoder().encode(value)
         let encrypted = try await EncryptedBackup.seal(plain, password: credentials.password, kernel: kernel)
-        let file = "jianzhang-mobile-trades-\(deviceID).json"
         let payload = ["files": [file: ["content": String(decoding: try JSONEncoder().encode(encrypted), as: UTF8.self)]]]
         let url = URL(string: "https://api.github.com/gists")!.appending(path: credentials.gistID)
         var request = URLRequest(url: url, timeoutInterval: 20)
         request.httpMethod = "PATCH"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
-        _ = try await api.send(request, token: account.token, operation: "上传手机账本变更")
+        _ = try await api.send(request, token: account.token, operation: operation)
     }
 
     private struct Gist: Decodable {

@@ -1,4 +1,4 @@
-import { marketDateKey } from './market-hours'
+import { beijingDateKey, isAfterMarketClose, marketDateKey } from './market-hours'
 
 const FUNDS_FLOW_QUOTE_IDS = ['1.000001', '0.399001']
 export const A_SHARE_TURNOVER_QUOTE_IDS = ['1.000002', '0.399107'] as const
@@ -45,6 +45,7 @@ export interface IndustryFundsFlow {
 }
 
 export const MARKET_TURNOVER_RANGES = [20, 60] as const
+export const [, MARKET_TURNOVER_LIMIT] = MARKET_TURNOVER_RANGES
 
 export interface MarketTurnoverPoint {
   date: string
@@ -55,6 +56,59 @@ export interface MarketTurnoverHistory {
   fetchedAt: string
   source: 'eastmoney-primary' | 'eastmoney-mirror' | 'tencent'
   points: MarketTurnoverPoint[]
+}
+
+export interface TencentDailyTurnoverPayload {
+  code?: number
+  data?: Record<string, { data?: { date: string; data: string[] }[] }>
+}
+
+export function readTencentDailyTurnover(
+  payload: TencentDailyTurnoverPayload,
+  symbol: string
+): MarketTurnoverPoint[] {
+  if (payload.code !== 0) throw new Error('腾讯行情未返回成交额')
+  // The 15:00 row contains the cumulative turnover for each completed session.
+  return (payload.data?.[symbol]?.data ?? []).flatMap(({ date, data }) => {
+    const [time, , , amount] = (data.at(-1) ?? '').trim().split(/\s+/)
+    if (time !== '1500') return []
+    return [
+      {
+        date: date.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'),
+        amount: Number(amount)
+      }
+    ]
+  })
+}
+
+export function combineMarketTurnoverHistory(
+  shanghai: MarketTurnoverPoint[],
+  shenzhen: MarketTurnoverPoint[],
+  source: MarketTurnoverHistory['source'],
+  now = new Date()
+): MarketTurnoverHistory {
+  const today = beijingDateKey(now)
+  const includeToday = isAfterMarketClose('CN', now)
+  const validPoints = (points: MarketTurnoverPoint[]) =>
+    new Map(
+      points
+        .filter(
+          ({ date, amount }) =>
+            /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(amount) && amount > 0
+        )
+        .map(({ date, amount }) => [date, amount])
+    )
+  const shenzhenByDate = validPoints(shenzhen)
+  const points = [...validPoints(shanghai)]
+    .flatMap(([date, amount]) => {
+      if (date > today || (date === today && !includeToday)) return []
+      const shenzhenAmount = shenzhenByDate.get(date)
+      return shenzhenAmount === undefined ? [] : [{ date, amount: amount + shenzhenAmount }]
+    })
+    .sort((left, right) => left.date.localeCompare(right.date))
+    .slice(-MARKET_TURNOVER_LIMIT)
+  if (!points.length) throw new Error('行情服务未返回同日的沪深成交额')
+  return { source, points, fetchedAt: now.toISOString() }
 }
 
 function readAmount(value: number | '-' | undefined, signed = false): number {

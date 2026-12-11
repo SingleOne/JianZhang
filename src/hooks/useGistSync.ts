@@ -181,11 +181,12 @@ export function useGistSync({
       run('github', 'import-mobile', async () => {
         showUploadNotice('')
         const result = await stockApi.importMobileTrades()
-        showUploadNotice(
-          result.imported > 0
-            ? `已导入 ${result.imported} 项手机变更。上传桌面备份后，手机会确认同步。`
-            : '暂无可导入的手机变更。'
-        )
+        const messages = []
+        if (result.imported > 0) {
+          messages.push(`已导入 ${result.imported} 项手机变更。上传桌面备份后，手机会确认同步。`)
+        }
+        if (result.marketIndexSettingsUpdated) messages.push('已导入手机的市场指数设置。')
+        showUploadNotice(messages.join(' ') || '暂无可导入的手机变更。')
         if (result.conflicts.length > 0) {
           setErrors((current) => ({
             ...current,

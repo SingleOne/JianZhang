@@ -61,12 +61,22 @@ struct PortfolioView: View {
                         ToolbarItemGroup(placement: .topBarTrailing) {
                             alertsButton
                             refreshButton
+                            settingsButton
                         }
                     }
             }
 
             tab(.market, title: "市场", icon: "chart.line.uptrend.xyaxis") {
                 MarketOverviewView(store: store, active: selectedTab == .market && scenePhase == .active)
+                    .toolbar {
+                        ToolbarItemGroup(placement: .topBarTrailing) {
+                            Button("刷新指数", systemImage: "arrow.clockwise") {
+                                Task { await store.refreshMarketIndices() }
+                            }
+                            .disabled(store.refreshingMarketQuotes)
+                            settingsButton
+                        }
+                    }
             }
 
             tab(.holdings, title: "持仓", icon: "chart.pie.fill") {
@@ -81,13 +91,16 @@ struct PortfolioView: View {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         alertsButton
                         refreshButton
-                        Button("设置", systemImage: "gearshape") { presentedSheet = .settings }
+                        settingsButton
                     }
                 }
             }
 
             tab(.trading, title: "交易", icon: "arrow.left.arrow.right") {
                 TradingOverviewView(store: store, connectLedger: connectLedger)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) { settingsButton }
+                    }
             }
 
             tab(.search, title: "搜索", icon: "magnifyingglass") {
@@ -172,6 +185,10 @@ struct PortfolioView: View {
             }
         }
         .lineLimit(1)
+    }
+
+    private var settingsButton: some View {
+        Button("设置", systemImage: "gearshape") { presentedSheet = .settings }
     }
 
     private var alertsButton: some View {

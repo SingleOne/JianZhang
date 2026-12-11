@@ -1,4 +1,5 @@
 import { applyMobileTrades } from '../../src/lib/mobile-trade-entry'
+import { applyMarketIndexSelection } from '../../src/shared/market-index-sync'
 import { evaluateStopLosses } from '../../src/shared/stop-loss'
 import {
   accountFeeSettings,
@@ -1096,18 +1097,22 @@ if (!hasSingleInstanceLock) {
         return gistSync[provider].upload(backup, apiKeyCount, expectedRemoteVersion)
       },
       importMobileTrades: async () => {
-        const trades = await gistSync.github.downloadMobileTrades()
+        const { trades, marketIndexSelection } = await gistSync.github.downloadMobileChanges()
         const result = applyMobileTrades(state, trades)
-        if (result.imported > 0) {
-          state = stateStore!.normalize(result.state)
+        const settings = applyMarketIndexSelection(result.state.settings, marketIndexSelection)
+        const marketIndexSettingsUpdated = settings !== result.state.settings
+        if (result.imported > 0 || marketIndexSettingsUpdated) {
+          state = stateStore!.normalize({ ...result.state, settings })
           persistState()
           sendToWindows('state:updated', state)
           syncWindowSurfaces()
+          if (marketIndexSettingsUpdated) void quoteRuntime!.refreshAll('state-change:indices')
         }
         return {
           imported: result.imported,
           alreadyRecorded: result.alreadyRecorded,
-          conflicts: result.conflicts
+          conflicts: result.conflicts,
+          marketIndexSettingsUpdated
         }
       },
       downloadUserDataFromGist: async (provider) => {

@@ -2546,6 +2546,7 @@ export interface AppSettings {
   priorityRefreshSeconds: number
   regularRefreshSeconds: number
   marketIndexIds: MarketIndexId[]
+  marketIndexChangedAt?: number
   startWithWindows: boolean
   minimizeToTray: boolean
   showTaskbarTicker: boolean
@@ -2795,6 +2796,11 @@ export function normalizeAppSettings(settings: Partial<AppSettings> | undefined)
     autoRefreshQuotes: settings?.autoRefreshQuotes ?? DEFAULT_APP_SETTINGS.autoRefreshQuotes,
     autoRefreshQuoteScope: settings?.autoRefreshQuoteScope === 'priority' ? 'priority' : 'all',
     marketIndexIds: normalizeMarketIndexIds(settings?.marketIndexIds),
+    ...(typeof settings?.marketIndexChangedAt === 'number' &&
+    Number.isSafeInteger(settings.marketIndexChangedAt) &&
+    settings.marketIndexChangedAt > 0
+      ? { marketIndexChangedAt: settings.marketIndexChangedAt }
+      : {}),
     startWithWindows: settings?.startWithWindows ?? DEFAULT_APP_SETTINGS.startWithWindows,
     minimizeToTray: settings?.minimizeToTray ?? DEFAULT_APP_SETTINGS.minimizeToTray,
     showTaskbarTicker: settings?.showTaskbarTicker ?? DEFAULT_APP_SETTINGS.showTaskbarTicker,

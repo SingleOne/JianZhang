@@ -5,8 +5,14 @@ import {
 } from '../../src/shared/market-change-distribution'
 import {
   parseMarketFundsFlow,
-  type EastmoneyMarketFundsFlowItem
+  readTencentDailyTurnover,
+  combineMarketTurnoverHistory,
+  type EastmoneyMarketFundsFlowItem,
+  type MarketTurnoverHistory,
+  type MarketTurnoverPoint,
+  type TencentDailyTurnoverPayload
 } from '../../src/shared/market-funds-flow'
+import { toHistoricalKlineResult } from '../../src/shared/stock-chart-data'
 import { beijingDateKey, marketDateKey, marketDateTimeInput } from '../../src/shared/market-hours'
 import { currencyForMarket, marketFromQuoteId } from '../../src/shared/stock-market'
 import { listStockAccountBooks } from '../../src/shared/stock-accounts'
@@ -52,6 +58,36 @@ export function readMarketFunds(payload: string) {
   const items = Object.values(data?.diff ?? {})
   if (rc !== 0 || !items.length) throw new Error('东方财富未返回沪深主力资金数据')
   return JSON.stringify(parseMarketFundsFlow(items, new Date().toISOString()))
+}
+
+export function readEastmoneyDailyTurnover(payload: string, quoteId: string) {
+  const { data } = JSON.parse(payload) as { data?: { klines?: string[] } }
+  const { bars } = toHistoricalKlineResult(quoteId, undefined, data?.klines ?? [])
+  const points = bars.flatMap(({ time, amount }) =>
+    Number.isFinite(amount) && amount > 0 ? [{ date: time.slice(0, 10), amount }] : []
+  )
+  if (!points.length) throw new Error('东方财富历史行情未返回成交额')
+  return JSON.stringify(points)
+}
+
+export function readTencentMarketTurnover(payload: string, symbol: string) {
+  return JSON.stringify(
+    readTencentDailyTurnover(JSON.parse(payload) as TencentDailyTurnoverPayload, symbol)
+  )
+}
+
+export function marketTurnoverHistory(
+  shanghai: string,
+  shenzhen: string,
+  source: MarketTurnoverHistory['source'],
+  asOf: number
+) {
+  return combineMarketTurnoverHistory(
+    JSON.parse(shanghai) as MarketTurnoverPoint[],
+    JSON.parse(shenzhen) as MarketTurnoverPoint[],
+    source,
+    new Date(asOf)
+  )
 }
 
 function ledgerFields(entry: Exclude<PortfolioLedgerEntry, { kind: 'reversal' }>) {

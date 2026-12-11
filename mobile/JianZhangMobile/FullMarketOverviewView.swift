@@ -6,8 +6,10 @@ struct FullMarketOverviewView: View {
     let verify: () -> Void
     @State private var distribution: MarketDistributionSummary?
     @State private var funds: MarketFundsSummary?
+    @State private var turnover: MarketTurnoverHistory?
     @State private var distributionError: String?
     @State private var fundsError: String?
+    @State private var turnoverError: String?
     @State private var retry = 0
 
     private struct Request: Equatable {
@@ -47,6 +49,18 @@ struct FullMarketOverviewView: View {
                     ProgressView("正在读取成交与资金数据")
                 }
             }
+
+            Section("沪深 A 股成交额趋势") {
+                if let turnover {
+                    MarketTurnoverTrend(history: turnover)
+                }
+                if let turnoverError {
+                    Text(turnoverError).font(.footnote).foregroundStyle(.secondary)
+                    Button("重试成交额趋势") { retry += 1 }
+                } else if turnover == nil {
+                    ProgressView("正在读取历史成交额")
+                }
+            }
         }
         .listStyle(.insetGrouped)
         .monospacedDigit()
@@ -60,7 +74,8 @@ struct FullMarketOverviewView: View {
         .task(id: Request(retry: retry, verification: store.eastmoney.recoveryRevision)) {
             async let breadth: Void = loadDistribution()
             async let money: Void = loadFunds()
-            _ = await (breadth, money)
+            async let history: Void = loadTurnover()
+            _ = await (breadth, money, history)
         }
     }
 
@@ -119,6 +134,17 @@ struct FullMarketOverviewView: View {
         }
     }
 
+    private func loadTurnover() async {
+        do {
+            let value = try await store.marketTurnoverHistory()
+            try Task.checkCancellation()
+            turnover = value
+            turnoverError = nil
+        } catch {
+            if !Task.isCancelled { turnoverError = error.localizedDescription }
+        }
+    }
+
     private func loadFunds() async {
         do {
             let value = try await store.marketFunds()
@@ -128,5 +154,79 @@ struct FullMarketOverviewView: View {
         } catch {
             if !Task.isCancelled { fundsError = error.localizedDescription }
         }
+    }
+}
+
+private struct MarketTurnoverTrend: View {
+    let history: MarketTurnoverHistory
+    @State private var days = 20
+    @State private var selection: Double?
+
+    var body: some View {
+        let points = Array(history.points.suffix(days))
+        let end = max(0, points.count - 1)
+        let ticks = Set([0, end / 2, end]).sorted().map(Double.init)
+        let selected = selection.map { min(end, max(0, Int($0.rounded()))) }
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("成交额趋势区间", selection: $days) {
+                ForEach(history.ranges, id: \.self) { days in
+                    Text("近 \(days) 日").tag(days)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            if let point = selected.map({ points[$0] }) ?? points.last {
+                LabeledContent(point.date, value: amount(point.hundredMillions) + " 亿元")
+                    .font(.footnote)
+            }
+            Chart {
+                ForEach(points.indices, id: \.self) { index in
+                    let point = points[index]
+                    if points.count == 1 {
+                        PointMark(x: .value("交易日", Double(index)), y: .value("成交额", point.hundredMillions))
+                            .foregroundStyle(Color.accentColor)
+                    } else {
+                        LineMark(x: .value("交易日", Double(index)), y: .value("成交额", point.hundredMillions))
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+                if let selected {
+                    RuleMark(x: .value("所选交易日", Double(selected)))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .chartXScale(domain: -0.5...max(0.5, Double(end) + 0.5))
+            .chartXSelection(value: $selection)
+            .chartYScale(domain: .automatic(includesZero: false))
+            .chartXAxis {
+                AxisMarks(values: ticks) { value in
+                    AxisValueLabel {
+                        if let index = value.as(Double.self).map(Int.init), points.indices.contains(index) {
+                            Text(points[index].date.suffix(5)).font(.footnote)
+                        }
+                    }
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                    AxisGridLine()
+                    AxisValueLabel {
+                        if let level = value.as(Double.self) { Text(amount(level)).font(.footnote) }
+                    }
+                }
+            }
+            .accessibilityLabel("沪深 A 股日成交额折线图，单位亿元")
+            .frame(height: 175)
+
+            Text("\(history.sourceLabel) · \(points.count) 个已收盘交易日")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .onChange(of: days) { _, _ in selection = nil }
+        .onChange(of: history.fetchedAt) { _, _ in selection = nil }
+    }
+
+    private func amount(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...2)))
     }
 }

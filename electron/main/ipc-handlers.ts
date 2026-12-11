@@ -578,6 +578,15 @@ export function registerIpcHandlers(dependencies: IpcHandlerDependencies): () =>
     )
     const savedState = {
       ...normalizedState,
+      settings: marketIndicesChanged
+        ? {
+            ...normalizedState.settings,
+            marketIndexChangedAt: Math.max(
+              Date.now(),
+              (currentState.settings.marketIndexChangedAt ?? 0) + 1
+            )
+          }
+        : normalizedState.settings,
       watchlist: updateStopLossReferences(
         { ...normalizedState, watchlist: stockAlertUpdate.watchlist },
         dependencies.getQuotes()

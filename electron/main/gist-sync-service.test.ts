@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { MARKET_INDEX_SETTINGS_FILE } from '../../src/shared/market-index-sync'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   decryptGitHubGistBackup,
@@ -31,7 +32,7 @@ interface FakeGist {
   public: false
   description: string
   updated_at: string
-  files: Record<string, { content: string; truncated: false }>
+  files: Record<string, { content: string; truncated: boolean; raw_url?: string }>
   history: Array<{ version: string }>
 }
 
@@ -127,6 +128,15 @@ function installGitHubApi() {
       if (!gist) throw new Error('Gist has not been created')
       const updated = updateGist(gist.files['jianzhang-user-data.json'].content)
       updated.files[filename] = { content, truncated: false }
+    },
+    writeUnreadableMobileFile: (filename: string) => {
+      if (!gist) throw new Error('Gist has not been created')
+      const updated = updateGist(gist.files['jianzhang-user-data.json'].content)
+      updated.files[filename] = {
+        content: '',
+        truncated: true,
+        raw_url: 'https://gist.githubusercontent.com/unavailable'
+      }
     }
   }
 }
@@ -260,7 +270,7 @@ describe('GistSyncService', () => {
     await service.assertRestoreVersion(download.version)
     service.commitRestore(download.version)
     expect(service.getSettings().requiresRemoteRestore).toBe(false)
-    await service.upload('{"version":2}', 0, download.version)
+    await service.upload('{"version":2}', 0, service.getSettings().remoteFileHash)
     expect(api.getGist()?.files[journal].content).toBe('encrypted-journal')
   })
 
@@ -311,7 +321,55 @@ describe('GistSyncService', () => {
       )
     )
 
-    await expect(service.downloadMobileTrades()).resolves.toEqual([add, trade])
+    await expect(service.downloadMobileChanges()).resolves.toMatchObject({ trades: [add, trade] })
+  })
+
+  it('merges encrypted mobile index preferences and keeps the backup baseline independent', async () => {
+    const api = installGitHubApi()
+    const service = new GistSyncService(temporaryDirectory(), 'client-id')
+    await completeAuthorization(service)
+    await service.refreshGist()
+    await service.saveSyncPassword('sync-password')
+    const original = {
+      state: { settings: { marketIndexIds: ['shanghai'] }, stockTradingBooks: { saved: true } }
+    }
+    await service.upload(JSON.stringify(original), 0)
+    const backupBefore = api.getGist()?.files['jianzhang-user-data.json'].content
+    const preview = await service.download()
+    const selection = { version: 1, gistId: 'gist-1', marketIndexIds: [], updatedAt: 200 }
+    const indexFile = await encryptGitHubGistBackup(JSON.stringify(selection), 'sync-password')
+    api.writeMobileJournal(MARKET_INDEX_SETTINGS_FILE, indexFile)
+
+    expect(api.getGist()?.files['jianzhang-user-data.json'].content).toBe(backupBefore)
+    await expect(service.downloadMobileChanges()).resolves.toEqual({
+      trades: [],
+      marketIndexSelection: selection
+    })
+    await expect(service.assertRestoreVersion(preview.version)).rejects.toThrow('远程版本已经变化')
+    const restored = await service.download()
+    expect(JSON.parse(restored.content).state).toEqual({
+      ...original.state,
+      settings: { marketIndexIds: [], marketIndexChangedAt: 200 }
+    })
+    await service.assertRestoreVersion(restored.version)
+    service.commitRestore(restored.version)
+
+    const newerDesktop = {
+      ...original,
+      state: {
+        ...original.state,
+        settings: { marketIndexIds: ['nasdaq', 'sp500'], marketIndexChangedAt: 201 }
+      }
+    }
+    await service.upload(JSON.stringify(newerDesktop), 0)
+    expect(api.getGist()?.files[MARKET_INDEX_SETTINGS_FILE].content).toBe(indexFile)
+    expect(JSON.parse((await service.download()).content)).toEqual(newerDesktop)
+
+    api.writeUnreadableMobileFile(MARKET_INDEX_SETTINGS_FILE)
+    const recovered = await service.download()
+    expect(JSON.parse(recovered.content)).toEqual(newerDesktop)
+    await expect(service.assertRestoreVersion(recovered.version)).resolves.toBeUndefined()
+    await expect(service.downloadMobileChanges()).resolves.toMatchObject({ trades: [] })
   })
 
   it('rejects a restore when the backup file changes after download', async () => {
@@ -361,8 +419,16 @@ describe('GistSyncService', () => {
     await service.refreshGist()
     await service.saveSyncPassword('old-password')
     await service.upload('{"value":1}', 0)
+    const selection = { version: 1, gistId: 'gist-1', marketIndexIds: ['csi300'], updatedAt: 100 }
+    api.writeMobileJournal(
+      MARKET_INDEX_SETTINGS_FILE,
+      await encryptGitHubGistBackup(JSON.stringify(selection), 'old-password')
+    )
 
     await service.saveSyncPassword('new-password')
+    await expect(service.downloadMobileChanges()).resolves.toMatchObject({
+      marketIndexSelection: selection
+    })
     const encrypted = api.getGist()?.files['jianzhang-user-data.json'].content ?? ''
 
     await expect(decryptGitHubGistBackup(encrypted, 'new-password')).resolves.toBe('{"value":1}')
