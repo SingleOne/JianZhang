@@ -1,6 +1,7 @@
 import unittest
+from unittest.mock import patch
 
-from scripts.generate_fundamental_snapshot import build_fcff_breakdown
+from scripts.generate_fundamental_snapshot import build_fcff_breakdown, fetch_report
 
 
 WORKING_CAPITAL_FIELDS = (
@@ -34,6 +35,31 @@ def balance_with_short_loan(short_loan: float) -> dict:
         **{field: None for field in DEBT_FIELDS},
         "SHORT_LOAN": short_loan,
     }
+
+
+class FetchReportTest(unittest.TestCase):
+    def test_uses_supported_page_size_for_every_page(self) -> None:
+        for report_name, page_size in (
+            ("RPT_F10_FINANCE_MAINFINADATA", 50),
+            ("RPT_DMSK_FN_INCOME", 500),
+        ):
+            with self.subTest(report_name=report_name):
+                first = {"SECURITY_CODE": "600519"}
+                second = {"SECURITY_CODE": "601318"}
+                with patch(
+                    "scripts.generate_fundamental_snapshot.request_page",
+                    side_effect=[{"pages": 2, "data": [first]}, {"data": [second]}],
+                ) as request_page:
+                    rows = fetch_report(report_name, "SECURITY_CODE", "2025-12-31")
+
+                self.assertEqual(rows, [first, second])
+                self.assertEqual(
+                    [
+                        (call.args[0]["pageNumber"], call.args[0]["pageSize"])
+                        for call in request_page.call_args_list
+                    ],
+                    [(1, page_size), (2, page_size)],
+                )
 
 
 class BuildFcffBreakdownTest(unittest.TestCase):

@@ -28,6 +28,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = PROJECT_ROOT / "src" / "data" / "fundamental-snapshot.json"
 DEFAULT_DIAGNOSTICS = PROJECT_ROOT / "outputs" / "fundamental-data-diagnostics.json"
 PAGE_SIZE = 500
+MAIN_FINANCIAL_REPORT = "RPT_F10_FINANCE_MAINFINADATA"
+MAIN_FINANCIAL_PAGE_SIZE = 50
 A_SHARE_TYPE = "058001001"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -163,7 +165,9 @@ def fetch_filtered_report(
     base_params = {
         "reportName": report_name,
         "columns": columns,
-        "pageSize": PAGE_SIZE,
+        "pageSize": (
+            MAIN_FINANCIAL_PAGE_SIZE if report_name == MAIN_FINANCIAL_REPORT else PAGE_SIZE
+        ),
         "sortColumns": sort_columns,
         "sortTypes": ",".join("1" for _ in sort_columns.split(",")),
         "filter": filter_expression,
@@ -605,7 +609,7 @@ def generate(snapshot_date: str, years: int, stock_code: str | None = None) -> t
     main_by_year: dict[int, dict[str, dict]] = {}
     for year in fiscal_years:
         rows = fetch_report(
-            "RPT_F10_FINANCE_MAINFINADATA",
+            MAIN_FINANCIAL_REPORT,
             MAIN_COLUMNS,
             annual_dates[year],
             stock_code,
@@ -1110,7 +1114,7 @@ def generate(snapshot_date: str, years: int, stock_code: str | None = None) -> t
         "sources": [
             {
                 "name": "东方财富主要财务指标",
-                "reportName": "RPT_F10_FINANCE_MAINFINADATA",
+                "reportName": MAIN_FINANCIAL_REPORT,
                 "url": EASTMONEY_DATA_API,
             },
             {
