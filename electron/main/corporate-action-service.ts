@@ -140,6 +140,12 @@ export class CorporateActionService {
     }
   }
 
+  getCached(quoteId: string): CorporateActionListResult | null {
+    const market = marketFromQuoteId(quoteId)
+    const cached = this.readCache(quoteId, market)
+    return cached?.cacheVersion === CACHE_VERSION[market] ? cached : null
+  }
+
   async get(quoteId: string, forceRefresh = false): Promise<CorporateActionListResult> {
     const pending = this.inFlight.get(quoteId)
     if (pending) return pending

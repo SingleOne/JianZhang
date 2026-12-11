@@ -110,6 +110,11 @@ export function createRuntimeResources(
         () => transport.uploadUserDataToGitHub(overwriteRemote),
         () => transport.getGitHubSyncSettings()
       ),
+    importMobileTrades: () =>
+      githubWrite(
+        () => transport.importMobileTrades(),
+        () => transport.getGitHubSyncSettings()
+      ),
     downloadUserDataFromGitHub: () =>
       githubWrite(
         () => transport.downloadUserDataFromGitHub(),

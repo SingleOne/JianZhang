@@ -1,0 +1,503 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		000000000000000000000003 /* GistBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000002 /* GistBackup.swift */; };
+		000000000000000000000005 /* JianZhangApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000004 /* JianZhangApp.swift */; };
+		000000000000000000000007 /* PortfolioKernel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000006 /* PortfolioKernel.swift */; };
+		000000000000000000000009 /* PortfolioStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000008 /* PortfolioStore.swift */; };
+		00000000000000000000000B /* PortfolioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000A /* PortfolioView.swift */; };
+		00000000000000000000000D /* QuoteClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000C /* QuoteClient.swift */; };
+		00000000000000000000001E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001D /* Assets.xcassets */; };
+		000000000000000000000020 /* StockDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001F /* StockDetailView.swift */; };
+		000000000000000000000022 /* MobileTrade.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000021 /* MobileTrade.swift */; };
+		000000000000000000000024 /* GitHubAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000023 /* GitHubAuthorization.swift */; };
+		000000000000000000000026 /* GitHubAuthorizationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000025 /* GitHubAuthorizationView.swift */; };
+		000000000000000000000028 /* TradeEntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000027 /* TradeEntryView.swift */; };
+		00000000000000000000002A /* StockLedgerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000029 /* StockLedgerView.swift */; };
+		00000000000000000000002C /* QuoteRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000002B /* QuoteRefresh.swift */; };
+		00000000000000000000002E /* QuoteRefreshSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000002D /* QuoteRefreshSettingsView.swift */; };
+		000000000000000000000030 /* MarketNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000002F /* MarketNotifications.swift */; };
+		000000000000000000000032 /* MarketAlertCenterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000031 /* MarketAlertCenterView.swift */; };
+		000000000000000000000034 /* StockChartData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000033 /* StockChartData.swift */; };
+		000000000000000000000036 /* StockChartsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000035 /* StockChartsView.swift */; };
+		000000000000000000000038 /* MarketActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000037 /* MarketActivityAttributes.swift */; };
+		000000000000000000000039 /* MarketActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000037 /* MarketActivityAttributes.swift */; };
+		00000000000000000000003B /* MarketLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000003A /* MarketLiveActivity.swift */; };
+		00000000000000000000003E /* JianZhangLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000003D /* JianZhangLiveActivity.swift */; };
+		000000000000000000000041 /* JianZhangLiveActivity.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 000000000000000000000040 /* JianZhangLiveActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		000000000000000000000052 /* EastmoneyVerification.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000051 /* EastmoneyVerification.swift */; };
+		000000000000000000000054 /* EastmoneyVerificationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000053 /* EastmoneyVerificationView.swift */; };
+		000000000000000000000056 /* HoldingsOverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000055 /* HoldingsOverviewView.swift */; };
+		000000000000000000000058 /* StockSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000057 /* StockSearchView.swift */; };
+		00000000000000000000005A /* PortfolioTabPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000059 /* PortfolioTabPages.swift */; };
+		00000000000000000000005C /* PortfolioPhaseTwoData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000005B /* PortfolioPhaseTwoData.swift */; };
+		00000000000000000000005E /* FullMarketOverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000005D /* FullMarketOverviewView.swift */; };
+		000000000000000000000060 /* PortfolioLedgerOverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000005F /* PortfolioLedgerOverviewView.swift */; };
+		000000000000000000000062 /* PortfolioProfitCalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000061 /* PortfolioProfitCalendarView.swift */; };
+		000000000000000000000064 /* MobileResearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000063 /* MobileResearch.swift */; };
+		000000000000000000000066 /* DesktopResearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000065 /* DesktopResearchView.swift */; };
+		000000000000000000000068 /* StockFundsFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000067 /* StockFundsFlowView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		000000000000000000000001 /* JianZhangMobile.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = JianZhangMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000000002 /* GistBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GistBackup.swift; sourceTree = "<group>"; };
+		000000000000000000000004 /* JianZhangApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JianZhangApp.swift; sourceTree = "<group>"; };
+		000000000000000000000006 /* PortfolioKernel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioKernel.swift; sourceTree = "<group>"; };
+		000000000000000000000008 /* PortfolioStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioStore.swift; sourceTree = "<group>"; };
+		00000000000000000000000A /* PortfolioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioView.swift; sourceTree = "<group>"; };
+		00000000000000000000000C /* QuoteClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuoteClient.swift; sourceTree = "<group>"; };
+		00000000000000000000001D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		00000000000000000000001F /* StockDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StockDetailView.swift; sourceTree = "<group>"; };
+		000000000000000000000021 /* MobileTrade.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileTrade.swift; sourceTree = "<group>"; };
+		000000000000000000000023 /* GitHubAuthorization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubAuthorization.swift; sourceTree = "<group>"; };
+		000000000000000000000025 /* GitHubAuthorizationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubAuthorizationView.swift; sourceTree = "<group>"; };
+		000000000000000000000027 /* TradeEntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TradeEntryView.swift; sourceTree = "<group>"; };
+		000000000000000000000029 /* StockLedgerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StockLedgerView.swift; sourceTree = "<group>"; };
+		00000000000000000000002B /* QuoteRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuoteRefresh.swift; sourceTree = "<group>"; };
+		00000000000000000000002D /* QuoteRefreshSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuoteRefreshSettingsView.swift; sourceTree = "<group>"; };
+		00000000000000000000002F /* MarketNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarketNotifications.swift; sourceTree = "<group>"; };
+		000000000000000000000031 /* MarketAlertCenterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarketAlertCenterView.swift; sourceTree = "<group>"; };
+		000000000000000000000033 /* StockChartData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StockChartData.swift; sourceTree = "<group>"; };
+		000000000000000000000035 /* StockChartsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StockChartsView.swift; sourceTree = "<group>"; };
+		000000000000000000000037 /* MarketActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarketActivityAttributes.swift; sourceTree = "<group>"; };
+		00000000000000000000003A /* MarketLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarketLiveActivity.swift; sourceTree = "<group>"; };
+		00000000000000000000003D /* JianZhangLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JianZhangLiveActivity.swift; sourceTree = "<group>"; };
+		00000000000000000000003C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		00000000000000000000003F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		000000000000000000000040 /* JianZhangLiveActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = JianZhangLiveActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000000051 /* EastmoneyVerification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EastmoneyVerification.swift; sourceTree = "<group>"; };
+		000000000000000000000053 /* EastmoneyVerificationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EastmoneyVerificationView.swift; sourceTree = "<group>"; };
+		000000000000000000000055 /* HoldingsOverviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HoldingsOverviewView.swift; sourceTree = "<group>"; };
+		000000000000000000000057 /* StockSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StockSearchView.swift; sourceTree = "<group>"; };
+		000000000000000000000059 /* PortfolioTabPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioTabPages.swift; sourceTree = "<group>"; };
+		00000000000000000000005B /* PortfolioPhaseTwoData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioPhaseTwoData.swift; sourceTree = "<group>"; };
+		00000000000000000000005D /* FullMarketOverviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FullMarketOverviewView.swift; sourceTree = "<group>"; };
+		00000000000000000000005F /* PortfolioLedgerOverviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioLedgerOverviewView.swift; sourceTree = "<group>"; };
+		000000000000000000000061 /* PortfolioProfitCalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioProfitCalendarView.swift; sourceTree = "<group>"; };
+		000000000000000000000063 /* MobileResearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileResearch.swift; sourceTree = "<group>"; };
+		000000000000000000000065 /* DesktopResearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopResearchView.swift; sourceTree = "<group>"; };
+		000000000000000000000067 /* StockFundsFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StockFundsFlowView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXContainerItemProxy section */
+		000000000000000000000048 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 00000000000000000000001C /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 000000000000000000000047;
+			remoteInfo = JianZhangLiveActivity;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		000000000000000000000042 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				000000000000000000000041 /* JianZhangLiveActivity.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		000000000000000000000012 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000045 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		00000000000000000000000E /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				000000000000000000000001 /* JianZhangMobile.app */,
+				000000000000000000000040 /* JianZhangLiveActivity.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		00000000000000000000000F /* JianZhangMobile */ = {
+			isa = PBXGroup;
+			children = (
+				000000000000000000000002 /* GistBackup.swift */,
+				000000000000000000000004 /* JianZhangApp.swift */,
+				000000000000000000000006 /* PortfolioKernel.swift */,
+				000000000000000000000008 /* PortfolioStore.swift */,
+				00000000000000000000000A /* PortfolioView.swift */,
+				000000000000000000000055 /* HoldingsOverviewView.swift */,
+				000000000000000000000057 /* StockSearchView.swift */,
+				000000000000000000000059 /* PortfolioTabPages.swift */,
+				00000000000000000000005B /* PortfolioPhaseTwoData.swift */,
+				00000000000000000000005D /* FullMarketOverviewView.swift */,
+				00000000000000000000005F /* PortfolioLedgerOverviewView.swift */,
+				000000000000000000000061 /* PortfolioProfitCalendarView.swift */,
+				000000000000000000000063 /* MobileResearch.swift */,
+				000000000000000000000065 /* DesktopResearchView.swift */,
+				000000000000000000000067 /* StockFundsFlowView.swift */,
+				00000000000000000000000C /* QuoteClient.swift */,
+				00000000000000000000001F /* StockDetailView.swift */,
+				000000000000000000000021 /* MobileTrade.swift */,
+				000000000000000000000023 /* GitHubAuthorization.swift */,
+				000000000000000000000025 /* GitHubAuthorizationView.swift */,
+				000000000000000000000027 /* TradeEntryView.swift */,
+				000000000000000000000029 /* StockLedgerView.swift */,
+				00000000000000000000002B /* QuoteRefresh.swift */,
+				00000000000000000000002D /* QuoteRefreshSettingsView.swift */,
+				00000000000000000000002F /* MarketNotifications.swift */,
+				000000000000000000000031 /* MarketAlertCenterView.swift */,
+				000000000000000000000033 /* StockChartData.swift */,
+				000000000000000000000035 /* StockChartsView.swift */,
+				000000000000000000000037 /* MarketActivityAttributes.swift */,
+				00000000000000000000003A /* MarketLiveActivity.swift */,
+				000000000000000000000053 /* EastmoneyVerificationView.swift */,
+				000000000000000000000051 /* EastmoneyVerification.swift */,
+				00000000000000000000003C /* Info.plist */,
+				00000000000000000000001D /* Assets.xcassets */,
+			);
+			path = JianZhangMobile;
+			sourceTree = "<group>";
+		};
+		000000000000000000000010 = {
+			isa = PBXGroup;
+			children = (
+				00000000000000000000000F /* JianZhangMobile */,
+				000000000000000000000043 /* JianZhangLiveActivity */,
+				00000000000000000000000E /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		000000000000000000000043 /* JianZhangLiveActivity */ = {
+			isa = PBXGroup;
+			children = (
+				00000000000000000000003D /* JianZhangLiveActivity.swift */,
+				00000000000000000000003F /* Info.plist */,
+			);
+			path = JianZhangLiveActivity;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		000000000000000000000018 /* JianZhangMobile */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000000000000000000000017 /* Build configuration list for PBXNativeTarget "JianZhangMobile" */;
+			buildPhases = (
+				000000000000000000000011 /* Sources */,
+				000000000000000000000012 /* Frameworks */,
+				000000000000000000000013 /* Resources */,
+				000000000000000000000014 /* Build TypeScript kernel */,
+				000000000000000000000042 /* Embed App Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				000000000000000000000049 /* PBXTargetDependency */,
+			);
+			name = JianZhangMobile;
+			productName = JianZhangMobile;
+			productReference = 000000000000000000000001 /* JianZhangMobile.app */;
+			productType = "com.apple.product-type.application";
+		};
+		000000000000000000000047 /* JianZhangLiveActivity */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 00000000000000000000004C /* Build configuration list for PBXNativeTarget "JianZhangLiveActivity" */;
+			buildPhases = (
+				000000000000000000000044 /* Sources */,
+				000000000000000000000045 /* Frameworks */,
+				000000000000000000000046 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = JianZhangLiveActivity;
+			productName = JianZhangLiveActivity;
+			productReference = 000000000000000000000040 /* JianZhangLiveActivity.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		00000000000000000000001C /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+			};
+			buildConfigurationList = 00000000000000000000001B /* Build configuration list for PBXProject "JianZhangMobile" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				"zh-Hans",
+			);
+			mainGroup = 000000000000000000000010;
+			productRefGroup = 00000000000000000000000E /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				000000000000000000000018 /* JianZhangMobile */,
+				000000000000000000000047 /* JianZhangLiveActivity */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		000000000000000000000013 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				00000000000000000000001E /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000046 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		000000000000000000000014 /* Build TypeScript kernel */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Build TypeScript kernel";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "exec /bin/sh \"$SRCROOT/build-kernel.sh\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/portfolio-kernel.js\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		000000000000000000000011 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				000000000000000000000003 /* GistBackup.swift in Sources */,
+				000000000000000000000005 /* JianZhangApp.swift in Sources */,
+				000000000000000000000007 /* PortfolioKernel.swift in Sources */,
+				000000000000000000000009 /* PortfolioStore.swift in Sources */,
+				00000000000000000000000B /* PortfolioView.swift in Sources */,
+				000000000000000000000056 /* HoldingsOverviewView.swift in Sources */,
+				000000000000000000000058 /* StockSearchView.swift in Sources */,
+				00000000000000000000005A /* PortfolioTabPages.swift in Sources */,
+				00000000000000000000005C /* PortfolioPhaseTwoData.swift in Sources */,
+				00000000000000000000005E /* FullMarketOverviewView.swift in Sources */,
+				000000000000000000000060 /* PortfolioLedgerOverviewView.swift in Sources */,
+				000000000000000000000062 /* PortfolioProfitCalendarView.swift in Sources */,
+				000000000000000000000064 /* MobileResearch.swift in Sources */,
+				000000000000000000000066 /* DesktopResearchView.swift in Sources */,
+				000000000000000000000068 /* StockFundsFlowView.swift in Sources */,
+				00000000000000000000000D /* QuoteClient.swift in Sources */,
+				000000000000000000000022 /* MobileTrade.swift in Sources */,
+				000000000000000000000024 /* GitHubAuthorization.swift in Sources */,
+				000000000000000000000026 /* GitHubAuthorizationView.swift in Sources */,
+				000000000000000000000028 /* TradeEntryView.swift in Sources */,
+				00000000000000000000002A /* StockLedgerView.swift in Sources */,
+				00000000000000000000002C /* QuoteRefresh.swift in Sources */,
+				00000000000000000000002E /* QuoteRefreshSettingsView.swift in Sources */,
+				000000000000000000000030 /* MarketNotifications.swift in Sources */,
+				000000000000000000000032 /* MarketAlertCenterView.swift in Sources */,
+				000000000000000000000034 /* StockChartData.swift in Sources */,
+				000000000000000000000036 /* StockChartsView.swift in Sources */,
+				000000000000000000000020 /* StockDetailView.swift in Sources */,
+				000000000000000000000038 /* MarketActivityAttributes.swift in Sources */,
+				00000000000000000000003B /* MarketLiveActivity.swift in Sources */,
+				000000000000000000000054 /* EastmoneyVerificationView.swift in Sources */,
+				000000000000000000000052 /* EastmoneyVerification.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000044 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				000000000000000000000039 /* MarketActivityAttributes.swift in Sources */,
+				00000000000000000000003E /* JianZhangLiveActivity.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		000000000000000000000049 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 000000000000000000000047 /* JianZhangLiveActivity */;
+			targetProxy = 000000000000000000000048 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		000000000000000000000015 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = JianZhangMobile/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "见涨";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				OTHER_LDFLAGS = "-lz";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(JIANZHANG_MOBILE_BUNDLE_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_ENABLE_BARE_SLASH_REGEX = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		000000000000000000000016 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = JianZhangMobile/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "见涨";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				OTHER_LDFLAGS = "-lz";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(JIANZHANG_MOBILE_BUNDLE_ID)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_ENABLE_BARE_SLASH_REGEX = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		000000000000000000000019 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = JCYX9B32RN;
+				MARKETING_VERSION = 1.0.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				JIANZHANG_MOBILE_BUNDLE_ID = io.singleone.jianzhang.mobile;
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		00000000000000000000001A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = JCYX9B32RN;
+				MARKETING_VERSION = 1.0.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				JIANZHANG_MOBILE_BUNDLE_ID = io.singleone.jianzhang.mobile;
+				SDKROOT = iphoneos;
+			};
+			name = Release;
+		};
+		00000000000000000000004A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = JianZhangLiveActivity/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "见涨";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(JIANZHANG_MOBILE_BUNDLE_ID).LiveActivities";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		00000000000000000000004B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = JianZhangLiveActivity/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "见涨";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(JIANZHANG_MOBILE_BUNDLE_ID).LiveActivities";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		000000000000000000000017 /* Build configuration list for PBXNativeTarget "JianZhangMobile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				000000000000000000000015 /* Debug */,
+				000000000000000000000016 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		00000000000000000000001B /* Build configuration list for PBXProject "JianZhangMobile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				000000000000000000000019 /* Debug */,
+				00000000000000000000001A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		00000000000000000000004C /* Build configuration list for PBXNativeTarget "JianZhangLiveActivity" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				00000000000000000000004A /* Debug */,
+				00000000000000000000004B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 00000000000000000000001C /* Project object */;
+}

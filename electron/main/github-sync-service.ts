@@ -1,3 +1,8 @@
+import {
+  MOBILE_TRADE_FILE_PREFIX,
+  type MobileLedgerChange,
+  type MobileWatchlistAdd
+} from '../../src/lib/mobile-trade-entry'
 import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { clipboard, shell, safeStorage } from 'electron'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
@@ -30,7 +35,17 @@ interface StoredGitHubSyncSettings {
   remoteFileHash?: string
   remoteVersion?: string
   lastSynchronizedVersion?: string
+  lastSynchronizedFileHash?: string
   passwordGistId?: string
+}
+
+function synchronizedFileHash(saved: StoredGitHubSyncSettings): string | undefined {
+  return (
+    saved.lastSynchronizedFileHash ??
+    (saved.lastSynchronizedVersion && saved.remoteVersion === saved.lastSynchronizedVersion
+      ? saved.remoteFileHash
+      : undefined)
+  )
 }
 
 interface PendingDeviceLogin {
@@ -131,7 +146,11 @@ export class GitHubSyncService {
       hasStoredPassword,
       syncPasswordReady,
       requiresRemoteRestore: Boolean(
-        syncPasswordReady && saved.gistId && saved.remoteVersion !== saved.lastSynchronizedVersion
+        syncPasswordReady &&
+        saved.gistId &&
+        (synchronizedFileHash(saved)
+          ? saved.remoteFileHash !== synchronizedFileHash(saved)
+          : saved.remoteVersion !== saved.lastSynchronizedVersion)
       ),
       accountLogin: saved.accountLogin,
       gistId: saved.gistId,
@@ -212,9 +231,12 @@ export class GitHubSyncService {
       this.getAccountLogin(token),
       this.resolveGist(token, saved.gistId)
     ])
-    const remoteDataSettings = gist
-      ? await this.readRemoteDataSettings(gist, token, saved)
-      : undefined
+    const [remoteDataSettings, baselineHash] = gist
+      ? await Promise.all([
+          this.readRemoteDataSettings(gist, token, saved),
+          this.recoverSynchronizedHash(gist, token, saved)
+        ])
+      : [undefined, undefined]
     const next: StoredGitHubSyncSettings = gist
       ? {
           syncTarget: 'gist',
@@ -223,7 +245,10 @@ export class GitHubSyncService {
           gistUrl: gist.url,
           ...remoteDataSettings,
           ...(saved.gistId === gist.id && saved.lastSynchronizedVersion
-            ? { lastSynchronizedVersion: saved.lastSynchronizedVersion }
+            ? {
+                lastSynchronizedVersion: saved.lastSynchronizedVersion,
+                lastSynchronizedFileHash: baselineHash
+              }
             : {}),
           ...(saved.passwordGistId ? { passwordGistId: saved.passwordGistId } : {})
         }
@@ -278,15 +303,28 @@ export class GitHubSyncService {
       if (currentPassword && current.passwordGistId === remote.id && currentPassword !== password) {
         const plainContent = await decryptGitHubGistBackup(remoteContent, currentPassword)
         const encryptedContent = await encryptGitHubGistBackup(plainContent, password)
-        const updated = await this.updateGist(remote.id, encryptedContent, token)
+        const journalFiles: Record<string, { content: string }> = {}
+        for (const name of this.mobileTradeFileNames(remote.response)) {
+          const encrypted = await this.readGistContent(remote.response, token, name)
+          const plain = await decryptGitHubGistBackup(encrypted, currentPassword)
+          journalFiles[name] = { content: await encryptGitHubGistBackup(plain, password) }
+        }
+        const updated = await this.updateGist(remote.id, encryptedContent, token, journalFiles)
         const saved = this.readSettings()
         this.writeSettings({
           ...saved,
           gistId: updated.id,
           gistUrl: updated.url,
           ...this.remoteDataSettings(updated, encryptedContent, plainContent),
-          ...(saved.lastSynchronizedVersion === remote.version
-            ? { lastSynchronizedVersion: updated.version }
+          ...((
+            synchronizedFileHash(saved)
+              ? this.fileHash(remoteContent) === synchronizedFileHash(saved)
+              : saved.lastSynchronizedVersion === remote.version
+          )
+            ? {
+                lastSynchronizedVersion: updated.version,
+                lastSynchronizedFileHash: this.fileHash(encryptedContent)
+              }
             : {})
         })
       } else if (!currentPassword || current.passwordGistId !== remote.id) {
@@ -322,8 +360,12 @@ export class GitHubSyncService {
       if (!overwriteRemote && !settings.lastSynchronizedVersion) {
         throw new Error('当前机器尚未与远程备份建立同步基线，请先从 GitHub Gist 恢复')
       }
-      if (!overwriteRemote && remote.version !== settings.lastSynchronizedVersion) {
-        throw new Error('远程备份已由其他设备更新，请先从 GitHub Gist 恢复后再上传')
+      if (!overwriteRemote) {
+        const baseline = synchronizedFileHash(settings)
+        const matches = baseline
+          ? this.fileHash(await this.readGistContent(remote.response, token)) === baseline
+          : remote.version === settings.lastSynchronizedVersion
+        if (!matches) throw new Error('远程备份已由其他设备更新，请先从 GitHub Gist 恢复后再上传')
       }
       uploaded = await this.updateGist(remote.id, encryptedContent, token)
     } else {
@@ -335,6 +377,7 @@ export class GitHubSyncService {
       gistUrl: uploaded.url,
       ...this.remoteDataSettings(uploaded, encryptedContent),
       lastSynchronizedVersion: uploaded.version,
+      lastSynchronizedFileHash: this.fileHash(encryptedContent),
       passwordGistId: uploaded.id
     })
     return {
@@ -361,23 +404,73 @@ export class GitHubSyncService {
     })
     return {
       content,
-      version: remote.version
+      version: this.fileHash(encryptedContent)
     }
+  }
+
+  async downloadMobileTrades(): Promise<MobileLedgerChange[]> {
+    const password = this.requireSyncPassword()
+    const token = this.requireToken()
+    const gistId = this.readSettings().gistId
+    if (!gistId) throw new Error('请先连接同步 Gist')
+    const remote = await this.getGist(gistId, token)
+    const trades: MobileLedgerChange[] = []
+    const watchlistAdds: MobileWatchlistAdd[] = []
+    for (const name of this.mobileTradeFileNames(remote.response)) {
+      const encrypted = await this.readGistContent(remote.response, token, name)
+      const journal = JSON.parse(await decryptGitHubGistBackup(encrypted, password)) as {
+        version?: unknown
+        gistId?: unknown
+        trades?: MobileLedgerChange[]
+        watchlistAdds?: MobileWatchlistAdd[]
+      }
+      if (
+        (journal.version !== 1 && journal.version !== 2) ||
+        typeof journal.gistId !== 'string' ||
+        journal.gistId.toLowerCase() !== gistId.toLowerCase() ||
+        !Array.isArray(journal.trades) ||
+        journal.trades.some(
+          (trade) =>
+            !trade ||
+            typeof trade.id !== 'string' ||
+            typeof trade.quoteId !== 'string' ||
+            (trade.action !== undefined &&
+              (journal.version !== 2 || !['edit', 'withdraw', 'settle'].includes(trade.action)))
+        ) ||
+        (journal.watchlistAdds !== undefined &&
+          (!Array.isArray(journal.watchlistAdds) ||
+            journal.watchlistAdds.some(
+              (item) =>
+                !item ||
+                item.action !== 'watchlist-add' ||
+                typeof item.id !== 'string' ||
+                typeof item.quoteId !== 'string'
+            )))
+      )
+        throw new Error('Gist 中有无法识别的手机账本变更')
+      watchlistAdds.push(...(journal.watchlistAdds ?? []))
+      trades.push(...journal.trades)
+    }
+    return [...watchlistAdds, ...trades]
   }
 
   async assertRestoreVersion(version: string): Promise<void> {
     const settings = await this.refreshGist()
-    if (!settings.gistId || settings.remoteVersion !== version) {
+    if (!settings.gistId || settings.remoteFileHash !== version) {
       throw new Error('GitHub Gist 远程版本已经变化，请重新恢复')
     }
   }
 
   commitRestore(version: string): void {
     const saved = this.readSettings()
-    if (!saved.gistId || saved.remoteVersion !== version) {
+    if (!saved.gistId || saved.remoteFileHash !== version) {
       throw new Error('GitHub Gist 远程版本已经变化，请重新恢复')
     }
-    this.writeSettings({ ...saved, lastSynchronizedVersion: version })
+    this.writeSettings({
+      ...saved,
+      lastSynchronizedVersion: saved.remoteVersion,
+      lastSynchronizedFileHash: version
+    })
   }
 
   private async pollForAccessToken(login: PendingDeviceLogin): Promise<string> {
@@ -476,13 +569,18 @@ export class GitHubSyncService {
     return this.completeMutation((await response.json()) as GitHubGistResponse, token)
   }
 
-  private async updateGist(gistId: string, content: string, token: string): Promise<RemoteGist> {
+  private async updateGist(
+    gistId: string,
+    content: string,
+    token: string,
+    additionalFiles: Record<string, { content: string }> = {}
+  ): Promise<RemoteGist> {
     const response = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
       method: 'PATCH',
       headers: this.apiHeaders(token),
       body: JSON.stringify({
         description: GIST_DESCRIPTION,
-        files: { [GIST_FILE_NAME]: { content } }
+        files: { ...additionalFiles, [GIST_FILE_NAME]: { content } }
       })
     })
     if (!response.ok) throw await this.githubError(response, '更新 GitHub Gist 失败')
@@ -514,9 +612,27 @@ export class GitHubSyncService {
     }
   }
 
-  private async readGistContent(gist: GitHubGistResponse, token: string): Promise<string> {
-    const file = gist.files?.[GIST_FILE_NAME]
-    if (!file) throw new Error('GitHub Gist 中没有见涨用户数据文件')
+  private mobileTradeFileNames(gist: GitHubGistResponse): string[] {
+    return Object.keys(gist.files ?? {})
+      .filter(
+        (name) =>
+          name.startsWith(MOBILE_TRADE_FILE_PREFIX) &&
+          /^[a-f0-9-]{36}\.json$/.test(name.slice(MOBILE_TRADE_FILE_PREFIX.length))
+      )
+      .sort()
+  }
+
+  private fileHash(content: string): string {
+    return createHash('sha256').update(content, 'utf8').digest('hex')
+  }
+
+  private async readGistContent(
+    gist: GitHubGistResponse,
+    token: string,
+    name = GIST_FILE_NAME
+  ): Promise<string> {
+    const file = gist.files?.[name]
+    if (!file) throw new Error('GitHub Gist 中缺少见涨同步文件')
     if (!file.truncated && typeof file.content === 'string') return file.content
     if (!file.raw_url) throw new Error('GitHub Gist 没有返回用户数据下载地址')
     const response = await fetch(file.raw_url, { headers: this.apiHeaders(token) })
@@ -533,8 +649,37 @@ export class GitHubSyncService {
       remoteDataGeneratedAt: archive?.generatedAt,
       remoteDataVersion: archive?.version,
       remoteDataSizeBytes: Buffer.byteLength(encryptedContent, 'utf8'),
-      remoteFileHash: createHash('sha256').update(encryptedContent, 'utf8').digest('hex'),
+      remoteFileHash: this.fileHash(encryptedContent),
       remoteVersion: gist.version
+    }
+  }
+
+  private async recoverSynchronizedHash(
+    gist: RemoteGist,
+    token: string,
+    saved: StoredGitHubSyncSettings
+  ): Promise<string | undefined> {
+    if (saved.gistId !== gist.id) return undefined
+    const hash = synchronizedFileHash(saved)
+    const version = saved.lastSynchronizedVersion
+    if (hash || !version || version === gist.version || !/^[a-f0-9]{40}$/i.test(version)) {
+      return hash
+    }
+    // Older desktop builds tracked the entire Gist revision. Recover the backup file
+    // from that revision when a phone has already added a journal.
+    try {
+      const response = await fetch(
+        'https://api.github.com/gists/' +
+          encodeURIComponent(gist.id) +
+          '/' +
+          encodeURIComponent(version),
+        { headers: this.apiHeaders(token) }
+      )
+      if (!response.ok) return undefined
+      const previous = (await response.json()) as GitHubGistResponse
+      return this.fileHash(await this.readGistContent(previous, token))
+    } catch {
+      return undefined
     }
   }
 

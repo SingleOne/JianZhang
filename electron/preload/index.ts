@@ -132,6 +132,7 @@ const api: StockDesktopBridge = {
   disconnectGitHub: () => ipcRenderer.invoke('github-sync:disconnect'),
   uploadUserDataToGitHub: (overwriteRemote) =>
     ipcRenderer.invoke('github-sync:upload', overwriteRemote),
+  importMobileTrades: () => ipcRenderer.invoke('github-sync:import-mobile-trades'),
   downloadUserDataFromGitHub: () => ipcRenderer.invoke('github-sync:download'),
   applyGitHubGistRestore: (importId, version) =>
     ipcRenderer.invoke('github-sync:gist:restore-apply', importId, version),

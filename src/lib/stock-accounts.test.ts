@@ -250,14 +250,25 @@ describe('independent account ledgers', () => {
     const oversold = withLedgerTradeRecords(empty, [
       trade('b-sell', 'sell', 30, '2026-03-02T10:00')
     ])
-    expect(calculatePortfolioLedgerPosition(oversold, 'CN', 'CNY').error).toContain('可卖数量不足')
-    const sameDay = book('second', [
-      trade('b-buy', 'buy', 10, '2026-01-02T10:00'),
-      trade('b-sell', 'sell', 12, '2026-01-02T11:00')
-    ])
+    const oversellError = calculatePortfolioLedgerPosition(oversold, 'CN', 'CNY').error
+    expect(oversellError).toContain('可卖数量不足')
+    expect(oversellError).not.toContain('当日买入不能卖出')
+
+    const buy = trade('b-buy', 'buy', 10, '2026-01-02T10:00')
+    const sell = trade('b-sell', 'sell', 12, '2026-01-02T11:00')
+    const sameDay = book('second', [buy, sell])
     expect(calculatePortfolioLedgerPosition(sameDay, 'CN', 'CNY').error).toContain(
       '当日买入不能卖出'
     )
+
+    const oversoldSameDay = book('second', [buy, { ...sell, quantity: 200 }])
+    const oversoldSameDayError = calculatePortfolioLedgerPosition(
+      oversoldSameDay,
+      'CN',
+      'CNY'
+    ).error
+    expect(oversoldSameDayError).toContain('可卖数量不足')
+    expect(oversoldSameDayError).not.toContain('当日买入不能卖出')
     expect(current.watchlist[0].position?.quantity).toBe(100)
     expect(() =>
       upsertStockAccount(current, { ...empty, accountId: 'default:HK' }, undefined)

@@ -131,6 +131,14 @@ function sessionsForDate(
   return REGULAR_SESSIONS[market]
 }
 
+export function marketSessionsForDate(
+  market: StockMarket,
+  dateKey: string,
+  calendar?: MarketCalendarInput
+): readonly MarketSession[] {
+  return sessionsForDate(market, dateKey, resolveMarketCalendar(market, calendar))
+}
+
 export function marketDateKey(date: Date, market: StockMarket): string {
   return marketClock(date, market).dateKey
 }

@@ -352,6 +352,9 @@ export function normalizeAccountState(state: AppState): AppState {
   return {
     ...rest,
     portfolioSchemaVersion: 2,
+    mobileTradeReceipts: Array.isArray(state.mobileTradeReceipts)
+      ? [...new Set(state.mobileTradeReceipts.filter((id) => typeof id === 'string'))]
+      : undefined,
     securitiesAccounts: accounts,
     feeSchemes: schemes,
     fixedFeeDefaults,

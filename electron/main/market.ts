@@ -1,5 +1,16 @@
 import { net } from 'electron'
 import {
+  parseStockFundsFlow,
+  stockFundsFlowURL,
+  type StockFundsFlowPayload
+} from '../../src/shared/stock-funds-flow'
+import {
+  MARKET_INDEX_QUOTE_IDS,
+  rawNumber,
+  toEastmoneyQuote,
+  type EastmoneyQuoteItem
+} from '../../src/shared/eastmoney-quote'
+import {
   parseMarketChangeDistribution,
   type EastmoneyMarketChangeData,
   type MarketChangeDistribution
@@ -15,11 +26,19 @@ import {
   type MarketTurnoverHistory,
   type MarketTurnoverPoint
 } from '../../src/shared/market-funds-flow'
+import {
+  toHistoricalKlineResult,
+  toIntradayKlineResult,
+  toTencentKlineResult,
+  toTencentMinuteTrendResult,
+  type TencentKlineRow,
+  type TencentMinuteTrendData
+} from '../../src/shared/stock-chart-data'
+import { toTencentQuote } from '../../src/shared/tencent-quote'
 import { get as httpsGet } from 'node:https'
 import type {
   FundsFlowResult,
   KlineAdjustment,
-  KlineBar,
   KlineDateRange,
   KlinePeriod,
   KlineResult,
@@ -35,14 +54,12 @@ import {
   calculateAverageTradePrice,
   marketCapabilitiesForQuoteId,
   marketFromQuoteId,
-  marketLabelForQuoteId,
   stockMarketIdentity,
   type StockMarket
 } from '../../src/shared/stock-market'
 import {
   beijingDateKey,
-  isAfterMarketClose,
-  marketDateTimeInput
+  isAfterMarketClose
 } from '../../src/shared/market-hours'
 import type { MarketRequestLogger } from './market-request-logger'
 import type { SectorBinding } from './sector-market-cache'
@@ -54,43 +71,17 @@ import {
   EASTMONEY_FIXED_PARAMS,
   EASTMONEY_HEADERS,
   EASTMONEY_RADAR_TOKEN,
-  EASTMONEY_SEARCH_TOKEN,
-  MARKET_INDEX_QUOTE_IDS,
   RADAR_LABELS,
   RADAR_TYPES,
   SINA_HEADERS,
   TENCENT_HEADERS
 } from './market-constants'
 
-interface EastmoneySearchItem {
-  Code?: string
-  Name?: string
-  QuoteID?: string
-  SecurityTypeName?: string
-  SecurityType?: string | number
-  TypeUS?: string | number
-}
-
-interface EastmoneyQuoteItem {
-  f2?: number | '-'
-  f3?: number | '-'
-  f4?: number | '-'
-  f5?: number | '-'
-  f6?: number | '-'
-  f8?: number | '-'
-  f12?: string
-  f13?: number | '-'
-  f14?: string
-  f15?: number | '-'
-  f16?: number | '-'
-  f17?: number | '-'
-  f18?: number | '-'
-  f20?: number | '-'
-  f23?: number | '-'
-  f115?: number | '-'
-  f124?: number | '-'
-  f352?: number | '-'
-}
+import {
+  eastmoneyStockSearchURL,
+  readEastmoneyStockSearch,
+  type EastmoneyStockSearchResponse
+} from '../../src/shared/eastmoney-stock-search'
 
 interface EastmoneyOrderBookData {
   f11?: number | '-'
@@ -320,109 +311,11 @@ async function requestText(url: string, options: MarketTextRequestOptions): Prom
   )
 }
 
-function scaled(value: number | '-' | undefined): number | null {
-  return typeof value === 'number' ? value / 100 : null
-}
-
-function scaledPrice(value: number | '-' | undefined, market: StockMarket): number | null {
-  if (typeof value !== 'number') return null
-  return value / (market === 'CN' ? 100 : 1_000)
-}
-
-function scaledQuotePrice(
-  value: number | '-' | undefined,
-  market: StockMarket,
-  quoteId: string
-): number | null {
-  if (MARKET_INDEX_QUOTE_IDS.has(quoteId)) {
-    return typeof value === 'number' ? value / 100 : null
-  }
-  return scaledPrice(value, market)
-}
-
-function rawNumber(value: number | '-' | undefined): number | null {
-  return typeof value === 'number' ? value : null
-}
-
-function toEastmoneyQuote(
-  item: EastmoneyQuoteItem,
-  updatedAt: string,
-  source: StockQuoteSource = 'eastmoney-primary'
-): StockQuote {
-  const quoteId = typeof item.f13 === 'number' && item.f12 ? `${item.f13}.${item.f12}` : ''
-  const identity = stockMarketIdentity(quoteId)
-  const amount = rawNumber(item.f6)
-  const volume = rawNumber(item.f5)
-  const averagePrice =
-    item.f352 === 0 ? null : scaledQuotePrice(item.f352, identity.market, quoteId)
-  return {
-    code: item.f12 ?? '',
-    name: item.f14 ?? '',
-    quoteId,
-    market: identity.market,
-    currency: identity.currency,
-    volumeUnit: identity.volumeUnit,
-    source,
-    latest: scaledQuotePrice(item.f2, identity.market, quoteId),
-    averagePrice: averagePrice ?? calculateAverageTradePrice(amount, volume, identity.volumeUnit),
-    changePercent: scaled(item.f3),
-    change: scaledQuotePrice(item.f4, identity.market, quoteId),
-    open: scaledQuotePrice(item.f17, identity.market, quoteId),
-    high: scaledQuotePrice(item.f15, identity.market, quoteId),
-    low: scaledQuotePrice(item.f16, identity.market, quoteId),
-    previousClose: scaledQuotePrice(item.f18, identity.market, quoteId),
-    volume,
-    amount,
-    turnoverRate: scaled(item.f8),
-    totalMarketValue: rawNumber(item.f20),
-    priceEarningsRatioTtm: scaled(item.f115),
-    priceBookRatio: scaled(item.f23),
-    updatedAt,
-    dataAt: typeof item.f124 === 'number' ? new Date(item.f124 * 1000).toISOString() : undefined
-  }
-}
-
-function searchInstrumentType(item: EastmoneySearchItem): 'stock' | 'etf' {
-  const market = item.QuoteID ? marketFromQuoteId(item.QuoteID) : 'CN'
-  return (market === 'CN' && String(item.SecurityType ?? '') === '8') ||
-    (market === 'HK' && String(item.TypeUS ?? '') === '1') ||
-    (market === 'US' && String(item.TypeUS ?? '') === '5') ||
-    /ETF/i.test(item.SecurityTypeName ?? '')
-    ? 'etf'
-    : 'stock'
-}
-
-function isSupportedSearchItem(item: EastmoneySearchItem): boolean {
-  if (!item.Code || !item.Name || !item.QuoteID) return false
-  const market = marketFromQuoteId(item.QuoteID)
-  const marketId = item.QuoteID.split('.')[0]
-  if (market === 'CN') {
-    return (
-      (marketId === '0' || marketId === '1') &&
-      ['1', '2', '8'].includes(String(item.SecurityType ?? ''))
-    )
-  }
-  if (market === 'HK') {
-    return marketId === '116' && ['1', '3'].includes(String(item.TypeUS ?? ''))
-  }
-  return (
-    ['105', '106', '107'].includes(marketId) && ['1', '3', '5'].includes(String(item.TypeUS ?? ''))
-  )
-}
-
 export async function searchStocks(query: string): Promise<SearchResult[]> {
   const normalized = query.trim()
   if (!normalized) return []
 
-  const url = new URL('https://searchapi.eastmoney.com/api/suggest/get')
-  url.searchParams.set('input', normalized)
-  url.searchParams.set('type', EASTMONEY_FIXED_PARAMS.search.type)
-  url.searchParams.set('token', EASTMONEY_SEARCH_TOKEN)
-  url.searchParams.set('count', EASTMONEY_FIXED_PARAMS.search.count)
-
-  const payload = await requestJson<{
-    QuotationCodeTable?: { Data?: EastmoneySearchItem[] }
-  }>(url.toString(), {
+  const payload = await requestJson<EastmoneyStockSearchResponse>(eastmoneyStockSearchURL(normalized), {
     dataType: 'stock-search',
     caller: 'search-bar',
     source: 'eastmoney-search',
@@ -430,16 +323,7 @@ export async function searchStocks(query: string): Promise<SearchResult[]> {
     returnedCount: (value) => value.QuotationCodeTable?.Data?.length ?? 0
   })
 
-  return (payload.QuotationCodeTable?.Data ?? []).filter(isSupportedSearchItem).map((item) => {
-    const quoteId = item.QuoteID!
-    return {
-      code: item.Code!,
-      name: item.Name!,
-      quoteId,
-      marketLabel: marketLabelForQuoteId(quoteId),
-      ...stockMarketIdentity(quoteId, searchInstrumentType(item))
-    }
-  })
+  return readEastmoneyStockSearch(payload)
 }
 
 function quoteNumber(value: string | undefined): number | null {
@@ -848,44 +732,8 @@ async function fetchTencentQuotes(stocks: WatchStock[], caller: string): Promise
     const stock = stockBySymbol.get(match[1])
     if (!stock) return []
     const fields = match[2].split('~')
-    const summary = fields[35]?.split('/') ?? []
-    const identity = stockMarketIdentity(stock.quoteId, stock.instrumentType)
-    const totalMarketValueYi = quoteNumber(fields[45])
-    const volume = quoteNumber(fields[36] || fields[6])
-    const amount = quoteNumber(identity.market === 'CN' ? summary[2] : fields[37])
-    const averagePriceIndex = { CN: 51, HK: 73, US: 67 }[identity.market]
-    const averagePrice = quoteNumber(fields[averagePriceIndex])
-    return [
-      {
-        code: stock.code,
-        name: fields[1] || stock.name,
-        quoteId: stock.quoteId,
-        market: identity.market,
-        currency: identity.currency,
-        volumeUnit: identity.volumeUnit,
-        source: 'tencent',
-        latest: quoteNumber(fields[3]),
-        averagePrice:
-          averagePrice !== null && averagePrice > 0
-            ? averagePrice
-            : calculateAverageTradePrice(amount, volume, identity.volumeUnit),
-        changePercent: quoteNumber(fields[32]),
-        change: quoteNumber(fields[31]),
-        open: quoteNumber(fields[5]),
-        high: quoteNumber(fields[33]),
-        low: quoteNumber(fields[34]),
-        previousClose: quoteNumber(fields[4]),
-        volume,
-        amount,
-        turnoverRate: quoteNumber(fields[38]),
-        // Tencent reports market value in hundreds of millions of the market currency.
-        totalMarketValue: totalMarketValueYi === null ? null : totalMarketValueYi * 100_000_000,
-        priceEarningsRatioTtm: quoteNumber(fields[39]),
-        priceBookRatio: quoteNumber(fields[46]),
-        updatedAt: now,
-        dataAt: zonedDateTimeToIso(fields[30], identity.market)
-      }
-    ]
+    const market = marketFromQuoteId(stock.quoteId)
+    return [toTencentQuote(fields, stock, now, zonedDateTimeToIso(fields[30], market))]
   })
 }
 
@@ -1376,77 +1224,6 @@ async function fetchHistoricalRadarSignals(
   )
 }
 
-function toIntradayKlineResult(
-  quoteId: string,
-  name: string | undefined,
-  lines: string[]
-): KlineResult {
-  if (lines.length === 0) throw new Error('行情服务未返回分时数据')
-
-  const market = marketFromQuoteId(quoteId)
-  const bars = lines.map((line) => {
-    const [time, open, close, high, low, volume, amount, averagePrice] = line.split(',')
-    return {
-      time:
-        market === 'US'
-          ? marketDateTimeInput(market, new Date(`${time.replace(' ', 'T')}:00+08:00`)).replace(
-              'T',
-              ' '
-            )
-          : time,
-      open: Number(open),
-      close: Number(close),
-      high: Number(high),
-      low: Number(low),
-      volume: Number(volume),
-      amount: Number(amount),
-      averagePrice: quoteNumber(averagePrice)
-    }
-  })
-  const tradingDate = bars.at(-1)?.time.slice(0, 10) ?? ''
-
-  return {
-    quoteId,
-    name: name ?? '',
-    tradingDate,
-    bars: bars.filter((bar) => bar.time.startsWith(tradingDate))
-  }
-}
-
-function toHistoricalKlineResult(
-  quoteId: string,
-  name: string | undefined,
-  lines: string[]
-): KlineResult {
-  if (lines.length === 0) throw new Error('行情服务未返回 K 线数据')
-
-  const bars = lines.map((line) => {
-    const [time, open, close, high, low, volume, amount, , changePercent, , turnoverRate] =
-      line.split(',')
-    return {
-      time,
-      open: Number(open),
-      close: Number(close),
-      high: Number(high),
-      low: Number(low),
-      volume: Number(volume),
-      amount: Number(amount),
-      changePercent: changePercent === undefined ? undefined : Number(changePercent),
-      turnoverRate: turnoverRate === undefined ? undefined : Number(turnoverRate)
-    }
-  })
-  const firstDate = bars[0]?.time.slice(0, 10) ?? ''
-  const lastDate = bars.at(-1)?.time.slice(0, 10) ?? ''
-  return {
-    quoteId,
-    name: name ?? '',
-    tradingDate: firstDate === lastDate ? lastDate : `${firstDate} 至 ${lastDate}`,
-    bars
-  }
-}
-
-type TencentKlineRow = [string, string, string, string, string, string, ...unknown[]]
-
 interface TencentKlineData {
   qt?: Record<string, string[]>
   m1?: TencentKlineRow[]
@@ -1460,11 +1237,6 @@ interface TencentKlineData {
   week?: TencentKlineRow[]
   month?: TencentKlineRow[]
   m5?: TencentKlineRow[]
-}
-
-interface TencentMinuteTrendData {
-  qt?: Record<string, string[]>
-  data?: { date?: string; data?: string[] }
 }
 
 interface SinaMinuteKlineRow {
@@ -1495,48 +1267,6 @@ function toTencentSymbol(quoteId: string): string {
   if (market === '1') return `sh${code}`
   if (/^(4|8|92)/.test(code)) return `bj${code}`
   return `sz${code}`
-}
-
-function normalizeTencentKlineTime(time: string): string {
-  if (!/^\d{12}$/.test(time)) return time
-  return `${time.slice(0, 4)}-${time.slice(4, 6)}-${time.slice(6, 8)} ${time.slice(8, 10)}:${time.slice(10, 12)}`
-}
-
-function toTencentKlineResult(
-  quoteId: string,
-  name: string | undefined,
-  rows: TencentKlineRow[]
-): KlineResult {
-  if (rows.length === 0) throw new Error('腾讯行情未返回 K 线数据')
-
-  const amountUnit =
-    marketFromQuoteId(quoteId) === 'CN' && !MARKET_INDEX_QUOTE_IDS.has(quoteId) ? 100 : 1
-  const bars: KlineBar[] = rows.map((row) => {
-    const [time, openText, closeText, highText, lowText, volumeText] = row
-    const open = Number(openText)
-    const close = Number(closeText)
-    const high = Number(highText)
-    const low = Number(lowText)
-    const volume = Number(volumeText)
-    return {
-      time: normalizeTencentKlineTime(time),
-      open,
-      close,
-      high,
-      low,
-      volume,
-      amount: ((open + close + high + low) / 4) * volume * amountUnit,
-      turnoverRate: typeof row[7] === 'string' ? Number(row[7]) : undefined
-    }
-  })
-  const firstDate = bars[0]?.time.slice(0, 10) ?? ''
-  const lastDate = bars.at(-1)?.time.slice(0, 10) ?? ''
-  return {
-    quoteId,
-    name: name ?? '',
-    tradingDate: firstDate === lastDate ? lastDate : `${firstDate} 至 ${lastDate}`,
-    bars
-  }
 }
 
 async function fetchTencentKline(
@@ -1659,52 +1389,7 @@ async function fetchTencentIntradayKline(quoteId: string, caller: string): Promi
   })
   if (payload.code !== 0) throw new Error(payload.msg || '腾讯行情分时请求失败')
 
-  const source = payload.data?.[symbol]
-  const rows = source?.data?.data ?? []
-  if (rows.length < 2) throw new Error('腾讯行情未返回完整分时数据')
-  const date = source?.data?.date
-  if (!date || !/^\d{8}$/.test(date)) throw new Error('腾讯行情未返回分时交易日期')
-
-  const amountUnit = marketFromQuoteId(quoteId) === 'CN' ? 100 : 1
-  let previousClose: number | null = null
-  let previousVolume = 0
-  let previousAmount = 0
-  const bars = rows.map((row) => {
-    const [time, closeText, cumulativeVolumeText, cumulativeAmountText] = row.split(' ')
-    const close = Number(closeText)
-    const cumulativeVolume = Number(cumulativeVolumeText)
-    const cumulativeAmount =
-      cumulativeAmountText === undefined ? null : Number(cumulativeAmountText)
-    const open = previousClose ?? close
-    const volume = cumulativeVolume - previousVolume
-    const amount =
-      cumulativeAmount === null
-        ? ((open + close) / 2) * volume * amountUnit
-        : cumulativeAmount - previousAmount
-    previousClose = close
-    previousVolume = cumulativeVolume
-    if (cumulativeAmount !== null) previousAmount = cumulativeAmount
-    return {
-      time: normalizeTencentKlineTime(`${date}${time}`),
-      open,
-      close,
-      high: Math.max(open, close),
-      low: Math.min(open, close),
-      volume,
-      amount
-    }
-  })
-  const tradingDate = bars.at(-1)?.time.slice(0, 10) ?? ''
-  return {
-    quoteId,
-    name: source?.qt?.[symbol]?.[1] ?? '',
-    tradingDate,
-    bars,
-    intervalMinutes: 1,
-    source: 'tencent',
-    adjustment: 'none',
-    fetchedAt: new Date().toISOString()
-  }
+  return toTencentMinuteTrendResult(quoteId, symbol, payload.data?.[symbol])
 }
 
 async function fetchSinaMinuteKline(
@@ -2225,17 +1910,8 @@ export async function fetchFundsFlow(
   quoteId: string,
   caller = 'funds-flow'
 ): Promise<FundsFlowResult> {
-  const fetchFrom = async (origin: string, source: string, fallbackFrom?: string) => {
-    const url = new URL('/api/qt/stock/fflow/kline/get', origin)
-    url.searchParams.set('secid', quoteId)
-    url.searchParams.set('lmt', EASTMONEY_FIXED_PARAMS.fundsFlow.lmt)
-    url.searchParams.set('klt', EASTMONEY_FIXED_PARAMS.fundsFlow.klt)
-    url.searchParams.set('fields1', EASTMONEY_FIELDS.fundsFlowPrimary)
-    url.searchParams.set('fields2', EASTMONEY_FIELDS.fundsFlowSecondary)
-
-    const payload = await requestJson<{
-      data?: { name?: string; klines?: string[] }
-    }>(url.toString(), {
+  const fetchFrom = async (mirror: boolean, source: string, fallbackFrom?: string) => {
+    const payload = await requestJson<StockFundsFlowPayload>(stockFundsFlowURL(quoteId, mirror), {
       dataType: 'funds-flow',
       caller,
       source,
@@ -2244,35 +1920,15 @@ export async function fetchFundsFlow(
       maxAttempts: 1,
       returnedCount: (value) => value.data?.klines?.length ?? 0
     })
-    const lines = payload.data?.klines ?? []
-    if (lines.length === 0) throw new Error('行情服务未返回资金流向数据')
-
-    const tradingDate = lines.at(-1)?.slice(0, 10) ?? ''
-    const points = lines
-      .filter((line) => line.startsWith(tradingDate))
-      .map((line) => {
-        const [time, main, small, medium, large] = line.split(',')
-        const mainValue = Number(main)
-        const largeValue = Number(large)
-        return {
-          time,
-          main: mainValue,
-          superLarge: mainValue - largeValue,
-          large: largeValue,
-          medium: Number(medium),
-          small: Number(small)
-        }
-      })
-
-    return { quoteId, name: payload.data?.name ?? '', tradingDate, points }
+    return parseStockFundsFlow(quoteId, payload)
   }
 
   try {
-    return await fetchFrom('https://push2.eastmoney.com', 'eastmoney-primary')
+    return await fetchFrom(false, 'eastmoney-primary')
   } catch (primaryError) {
     try {
       return await fetchFrom(
-        'https://push2delay.eastmoney.com',
+        true,
         'eastmoney-delay',
         'eastmoney-primary'
       )

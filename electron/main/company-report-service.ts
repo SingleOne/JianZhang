@@ -64,6 +64,10 @@ export class CompanyReportService {
     }
   }
 
+  getCached(quoteId: string): CompanyReportLibraryResult | null {
+    return this.readCache(quoteId, marketFromQuoteId(quoteId))
+  }
+
   async get(quoteId: string, forceRefresh = false): Promise<CompanyReportLibraryResult> {
     const market = marketFromQuoteId(quoteId)
     const cached = this.readCache(quoteId, market)

@@ -80,6 +80,7 @@ interface SettingsMenuProps {
   onSaveGitHubSyncPassword: (password: string) => Promise<boolean>
   onUploadUserDataToGitHub: () => void
   onDownloadUserDataFromGitHub: () => void
+  onImportMobileTrades: () => void
   onRefreshGitHubSyncSettings: () => void
   onRefreshTradingCalendar: () => void
   calendarRefreshing: boolean
@@ -185,6 +186,7 @@ export function SettingsMenu({
   onSaveGitHubSyncPassword,
   onUploadUserDataToGitHub,
   onDownloadUserDataFromGitHub,
+  onImportMobileTrades,
   onRefreshGitHubSyncSettings,
   onRefreshTradingCalendar,
   calendarRefreshing,
@@ -1095,6 +1097,17 @@ export function SettingsMenu({
                       )}
                       {githubSyncDownloading ? '恢复中…' : '从 GitHub 恢复'}
                     </button>
+                    <AppButton
+                      variant="plain"
+                      onClick={onImportMobileTrades}
+                      disabled={
+                        githubControlsDisabled ||
+                        !githubSyncSettings.gistId ||
+                        !githubSyncSettings.syncPasswordReady
+                      }
+                    >
+                      导入手机变更
+                    </AppButton>
                     <AppButton
                       variant="plain"
                       onClick={onUploadUserDataToGitHub}

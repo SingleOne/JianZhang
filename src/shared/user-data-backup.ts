@@ -1,5 +1,6 @@
 import type { AiApiKeyProviderId } from '../modules/ai/shared/types'
 import { parseImportedAppState } from './config'
+import { parseMobileResearchSnapshot, type MobileResearchSnapshot } from './mobile-research'
 import type { AppState } from './types'
 
 export const JIANZHANG_USER_DATA_BACKUP_FORMAT = 'jianzhang-user-data-backup'
@@ -35,6 +36,7 @@ export interface JianzhangUserDataBackupDocument {
   state: AppState
   files: UserDataBackupFile[]
   aiApiKeys: UserDataBackupApiKeys
+  mobileResearch?: MobileResearchSnapshot
 }
 
 const BACKUP_SINGLE_FILES = new Set([
@@ -160,6 +162,7 @@ export function parseUserDataBackupDocument(value: unknown): JianzhangUserDataBa
     exportedAt: document.exportedAt,
     state: parseImportedAppState(document.state),
     files: parseFiles(document.files),
-    aiApiKeys: parseApiKeys(document.aiApiKeys)
+    aiApiKeys: parseApiKeys(document.aiApiKeys),
+    mobileResearch: parseMobileResearchSnapshot(document.mobileResearch)
   }
 }

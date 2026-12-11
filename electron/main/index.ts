@@ -1,3 +1,4 @@
+import { applyMobileTrades } from '../../src/lib/mobile-trade-entry'
 import { evaluateStopLosses } from '../../src/shared/stop-loss'
 import {
   accountFeeSettings,
@@ -6,6 +7,7 @@ import {
 } from '../../src/shared/stock-accounts'
 import { app, clipboard, dialog, Notification } from 'electron'
 import { join } from 'node:path'
+import { projectMobileResearch } from './mobile-research-backup'
 import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_WATCHLIST_GROUPS,
@@ -1061,9 +1063,39 @@ if (!hasSingleInstanceLock) {
       generateGitHubSyncPassword: () => githubSyncService!.generateSyncPassword(),
       saveGitHubSyncPassword: (password) => githubSyncService!.saveSyncPassword(password),
       disconnectGitHub: () => githubSyncService!.disconnect(),
-      uploadUserDataToGitHub: (overwriteRemote) => {
+      uploadUserDataToGitHub: async (overwriteRemote) => {
+        const [scan, fundamental, dividend] = await Promise.all([
+          dailyMarketScanService!.getSavedResult(),
+          fundamentalDataService!.getSnapshot(),
+          dividendFinancingService!.getSnapshot()
+        ])
+        const research = projectMobileResearch(
+          stateStore!.exportCommittedState(),
+          {
+            scan, fundamental, dividend,
+            reports: (quoteId) => companyReportService!.getCached(quoteId),
+            actions: (quoteId) => corporateActionService!.getCached(quoteId)
+          },
+          userDataBackupService!.getMobileResearch()
+        )
+        userDataBackupService!.saveMobileResearch(research)
         const { backup, apiKeyCount } = prepareLocalGistBackup()
         return githubSyncService!.upload(backup, apiKeyCount, overwriteRemote)
+      },
+      importMobileTrades: async () => {
+        const trades = await githubSyncService!.downloadMobileTrades()
+        const result = applyMobileTrades(state, trades)
+        if (result.imported > 0) {
+          state = stateStore!.normalize(result.state)
+          persistState()
+          sendToWindows('state:updated', state)
+          syncWindowSurfaces()
+        }
+        return {
+          imported: result.imported,
+          alreadyRecorded: result.alreadyRecorded,
+          conflicts: result.conflicts
+        }
       },
       downloadUserDataFromGitHub: async () => {
         const download = await githubSyncService!.download()

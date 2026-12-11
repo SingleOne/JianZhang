@@ -236,7 +236,8 @@ export function deleteStockTBatch(
 export function settleStockTBatch(
   book: StockTradingBook,
   batch: TTradingBatch,
-  note = ''
+  note = '',
+  settledAt = new Date().toISOString()
 ): StockTradingBook {
   const trades = getBatchTrades(book, batch)
   const metrics = calculateTBatchMetrics(batch, trades)
@@ -255,7 +256,7 @@ export function settleStockTBatch(
     ...batch,
     legacyCalibrationProfit: batch.legacyCalibrationProfit ?? 0,
     settlement: {
-      settledAt: new Date().toISOString(),
+      settledAt,
       latestPositionQuantity: quantity,
       latestPositionCost: quantity > 0 ? costBasis / quantity : undefined,
       ledgerProfit: metrics.realizedProfit,

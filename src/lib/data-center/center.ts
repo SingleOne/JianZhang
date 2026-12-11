@@ -206,6 +206,7 @@ export function createDataCenter(transport: StockDesktopApi, initialState: AppSt
     saveGitHubSyncPassword: runtime.saveGitHubSyncPassword,
     disconnectGitHub: runtime.disconnectGitHub,
     uploadUserDataToGitHub: runtime.uploadUserDataToGitHub,
+    importMobileTrades: runtime.importMobileTrades,
     downloadUserDataFromGitHub: runtime.downloadUserDataFromGitHub,
     applyGitHubGistRestore: runtime.applyGitHubGistRestore,
     getCompletionNotifications: completionNotifications.get,

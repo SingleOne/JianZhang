@@ -1,3 +1,4 @@
+import type { MobileTradeImportResult } from '../../src/lib/mobile-trade-entry'
 import {
   app,
   dialog,
@@ -219,6 +220,7 @@ interface IpcHandlerDependencies {
   saveGitHubSyncPassword: (password: string) => Promise<GitHubSyncSettings>
   disconnectGitHub: () => GitHubSyncSettings
   uploadUserDataToGitHub: (overwriteRemote?: boolean) => Promise<GitHubSyncUploadResult>
+  importMobileTrades: () => Promise<MobileTradeImportResult>
   downloadUserDataFromGitHub: () => Promise<{
     importId: string
     state: AppState
@@ -675,6 +677,7 @@ export function registerIpcHandlers(dependencies: IpcHandlerDependencies): () =>
   handle('github-sync:upload', (_event, overwriteRemote?: boolean) =>
     dependencies.uploadUserDataToGitHub(overwriteRemote)
   )
+  handle('github-sync:import-mobile-trades', () => dependencies.importMobileTrades())
   handle('github-sync:download', async () => {
     const prepared = await dependencies.downloadUserDataFromGitHub()
     return {

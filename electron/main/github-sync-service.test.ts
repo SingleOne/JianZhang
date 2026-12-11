@@ -2,7 +2,11 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { decryptGitHubGistBackup, prepareGitHubGistBackup } from './github-gist-crypto'
+import {
+  decryptGitHubGistBackup,
+  encryptGitHubGistBackup,
+  prepareGitHubGistBackup
+} from './github-gist-crypto'
 
 const { clipboardWriteText, openExternal } = vi.hoisted(() => ({
   clipboardWriteText: vi.fn(),
@@ -66,7 +70,10 @@ function installGitHubApi() {
       public: false,
       description: '见涨用户数据同步',
       updated_at: next.updatedAt,
-      files: { 'jianzhang-user-data.json': { content, truncated: false } },
+      files: {
+        ...gist?.files,
+        'jianzhang-user-data.json': { content, truncated: false }
+      },
       history: [{ version: next.version }]
     }
     return gist
@@ -111,9 +118,11 @@ function installGitHubApi() {
   return {
     fetchMock,
     getGist: () => gist,
-    advanceRemoteVersion: () => {
+    replaceRemoteBackup: (content: string) => updateGist(content),
+    writeMobileJournal: (filename: string, content: string) => {
       if (!gist) throw new Error('Gist has not been created')
-      updateGist(gist.files['jianzhang-user-data.json'].content)
+      const updated = updateGist(gist.files['jianzhang-user-data.json'].content)
+      updated.files[filename] = { content, truncated: false }
     }
   }
 }
@@ -217,7 +226,7 @@ describe('GitHubSyncService Gist sync', () => {
     expect(existsSync(join(secondDirectory, 'github-sync/sync-password.bin'))).toBe(true)
   })
 
-  it('blocks an upload when another device has changed the remote Gist version', async () => {
+  it('blocks an upload when another device has changed the backup file', async () => {
     const api = installGitHubApi()
     const service = new GitHubSyncService(temporaryDirectory(), 'client-id')
     await completeAuthorization(service)
@@ -225,12 +234,14 @@ describe('GitHubSyncService Gist sync', () => {
     await service.saveSyncPassword('sync-password')
     await service.upload('{"version":1}', 0)
 
-    api.advanceRemoteVersion()
+    api.replaceRemoteBackup(
+      await encryptGitHubGistBackup('{"from":"other-desktop"}', 'sync-password')
+    )
 
     await expect(service.upload('{"version":2}', 0)).rejects.toThrow('远程备份已由其他设备更新')
   })
 
-  it('rejects a restore when the remote version changes after download', async () => {
+  it('allows backup restore and upload when only a mobile journal changed', async () => {
     const api = installGitHubApi()
     const service = new GitHubSyncService(temporaryDirectory(), 'client-id')
     await completeAuthorization(service)
@@ -239,7 +250,74 @@ describe('GitHubSyncService Gist sync', () => {
     await service.upload('{"version":1}', 0)
     const download = await service.download()
 
-    api.advanceRemoteVersion()
+    const journal = 'jianzhang-mobile-trades-00000000-1111-2222-3333-000000000001.json'
+    api.writeMobileJournal(journal, 'encrypted-journal')
+    await service.assertRestoreVersion(download.version)
+    service.commitRestore(download.version)
+    expect(service.getSettings().requiresRemoteRestore).toBe(false)
+    await service.upload('{"version":2}', 0)
+    expect(api.getGist()?.files[journal].content).toBe('encrypted-journal')
+  })
+
+  it('downloads new watchlist additions before legacy mobile trades', async () => {
+    const api = installGitHubApi()
+    const service = new GitHubSyncService(temporaryDirectory(), 'client-id')
+    await completeAuthorization(service)
+    await service.refreshGist()
+    await service.saveSyncPassword('sync-password')
+    await service.upload('{"version":1}', 0)
+
+    const quoteId = '1.600000'
+    const recordedAt = '2026-08-18T00:00:00.000Z'
+    const trade = {
+      id: '00000000-1111-2222-3333-000000000011',
+      quoteId,
+      accountId: 'default:CN',
+      side: 'buy',
+      purpose: 'base',
+      price: 10,
+      quantity: 100,
+      fees: 5,
+      tradedAt: '2026-08-18T10:00',
+      recordedAt,
+      baseFingerprint: '0000000000000000',
+      note: ''
+    }
+    const add = {
+      action: 'watchlist-add',
+      id: '00000000-1111-2222-3333-000000000012',
+      quoteId,
+      recordedAt,
+      stock: { quoteId, code: '600000', name: '浦发银行', instrumentType: 'stock' }
+    }
+    const gistId = 'gist-1'
+    api.writeMobileJournal(
+      'jianzhang-mobile-trades-00000000-1111-2222-3333-000000000001.json',
+      await encryptGitHubGistBackup(JSON.stringify({ version: 1, gistId, trades: [trade] }), 'sync-password')
+    )
+    api.writeMobileJournal(
+      'jianzhang-mobile-trades-00000000-1111-2222-3333-000000000002.json',
+      await encryptGitHubGistBackup(
+        JSON.stringify({ version: 1, gistId, trades: [], watchlistAdds: [add] }),
+        'sync-password'
+      )
+    )
+
+    await expect(service.downloadMobileTrades()).resolves.toEqual([add, trade])
+  })
+
+  it('rejects a restore when the backup file changes after download', async () => {
+    const api = installGitHubApi()
+    const service = new GitHubSyncService(temporaryDirectory(), 'client-id')
+    await completeAuthorization(service)
+    await service.refreshGist()
+    await service.saveSyncPassword('sync-password')
+    await service.upload('{"version":1}', 0)
+    const download = await service.download()
+
+    api.replaceRemoteBackup(
+      await encryptGitHubGistBackup('{"from":"other-desktop"}', 'sync-password')
+    )
 
     await expect(service.assertRestoreVersion(download.version)).rejects.toThrow('远程版本已经变化')
   })
@@ -252,7 +330,9 @@ describe('GitHubSyncService Gist sync', () => {
     await service.saveSyncPassword('sync-password')
     await service.upload('{"version":1}', 0)
 
-    api.advanceRemoteVersion()
+    api.replaceRemoteBackup(
+      await encryptGitHubGistBackup('{"from":"other-desktop"}', 'sync-password')
+    )
 
     const uploaded = await service.upload('{"version":2}', 0, true)
     const encrypted = api.getGist()?.files['jianzhang-user-data.json'].content ?? ''

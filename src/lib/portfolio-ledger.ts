@@ -243,13 +243,16 @@ export function calculatePortfolioLedgerPosition(
           locked += entry.record.quantity
         } else {
           const available = Math.max(0, quantity - locked)
-          if (entry.record.quantity > available + 0.000001)
+          const sellQuantity = entry.record.quantity
+          if (sellQuantity > available + 0.000001) {
+            const reason = sellQuantity <= quantity + 0.000001 ? '（当日买入不能卖出）' : ''
             return {
-              error: `${account.accountName ?? '当前账户'}在 ${date} 的可卖数量不足（当日买入不能卖出）`,
+              error: `${account.accountName ?? '当前账户'}在 ${date} 的可卖数量不足${reason}`,
               errorEntryId: entry.id,
               errorQuantity: available
             }
-          quantity -= entry.record.quantity
+          }
+          quantity -= sellQuantity
         }
       } else if (entry.kind === 'positionAdjustment') {
         quantity = entry.quantityAfter

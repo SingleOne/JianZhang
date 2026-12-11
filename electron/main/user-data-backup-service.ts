@@ -18,6 +18,10 @@ import {
   type UserDataBackupApiKeys,
   type UserDataBackupFile
 } from '../../src/shared/user-data-backup'
+import {
+  parseMobileResearchSnapshot,
+  type MobileResearchSnapshot
+} from '../../src/shared/mobile-research'
 import type { AppState, UserDataBackupSummary } from '../../src/shared/types'
 import { atomicWriteFileSync, atomicWriteJsonSync } from './file-storage'
 import { getUserDataArchiveMetadata, type UserDataArchiveMetadata } from './user-data-archive'
@@ -45,7 +49,8 @@ interface ApplyUserDataBackupOptions {
 }
 
 const ARCHIVE_METADATA_PATH = 'user-data-archive.json'
-const LOCAL_SNAPSHOT_PATHS = ['modules/ai/credentials.bin', ARCHIVE_METADATA_PATH] as const
+const MOBILE_RESEARCH_PATH = 'mobile-research.json'
+const LOCAL_SNAPSHOT_PATHS = ['modules/ai/credentials.bin', ARCHIVE_METADATA_PATH, MOBILE_RESEARCH_PATH] as const
 const STATE_RECOVERY_POINT_DIRECTORY_NAME = 'core-state'
 const RESTORE_SNAPSHOT_LIMIT = 5
 
@@ -72,6 +77,7 @@ export class UserDataBackupService {
     }
 
     recordFile('modules/ai/credentials.bin')
+    recordFile(MOBILE_RESEARCH_PATH)
     USER_DATA_BACKUP_SINGLE_FILES.forEach(recordFile)
     USER_DATA_BACKUP_DIRECTORIES.forEach(recordDirectory)
     return latestModifiedAt > 0 ? new Date(latestModifiedAt).toISOString() : undefined
@@ -93,7 +99,28 @@ export class UserDataBackupService {
       this.collectDirectory(relativeDirectory, files)
     }
     files.sort((left, right) => left.path.localeCompare(right.path))
-    return createUserDataBackupDocument(state, applicationVersion, files, aiApiKeys)
+    const document = createUserDataBackupDocument(state, applicationVersion, files, aiApiKeys)
+    const mobileResearch = this.getMobileResearch()
+    if (mobileResearch) document.mobileResearch = mobileResearch
+    return document
+  }
+
+  getMobileResearch(): MobileResearchSnapshot | undefined {
+    const path = this.filePath(MOBILE_RESEARCH_PATH)
+    if (!existsSync(path)) return undefined
+    try {
+      return parseMobileResearchSnapshot(JSON.parse(readFileSync(path, 'utf8')))
+    } catch {
+      return undefined
+    }
+  }
+
+  saveMobileResearch(snapshot: MobileResearchSnapshot): void {
+    if (!snapshot.scan && !snapshot.fundamental && !snapshot.dividend &&
+        !snapshot.actionLists && !snapshot.reportLinks) return
+    if (JSON.stringify(this.getMobileResearch()) !== JSON.stringify(snapshot)) {
+      atomicWriteJsonSync(this.filePath(MOBILE_RESEARCH_PATH), snapshot)
+    }
   }
 
   createArchive(
@@ -165,6 +192,9 @@ export class UserDataBackupService {
         for (const file of document.files) {
           atomicWriteFileSync(this.filePath(file.path), file.content)
         }
+        if (document.mobileResearch) {
+          atomicWriteJsonSync(this.filePath(MOBILE_RESEARCH_PATH), document.mobileResearch)
+        }
         options.replaceAiApiKeys(document.aiApiKeys)
         const savedState = options.replaceState(document.state)
         this.createArchive(
@@ -226,6 +256,7 @@ export class UserDataBackupService {
   }
 
   private clearManagedData(): void {
+    rmSync(this.filePath(MOBILE_RESEARCH_PATH), { force: true })
     for (const relativePath of USER_DATA_BACKUP_SINGLE_FILES) {
       rmSync(this.filePath(relativePath), { force: true })
     }

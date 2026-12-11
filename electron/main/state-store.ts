@@ -84,6 +84,7 @@ type PortfolioMetaState = Pick<
   | 'fixedFeeDefaults'
   | 'portfolioSchemaVersion'
   | 'corporateActionRecords'
+  | 'mobileTradeReceipts'
 >
 type StockTrackingProfile = AppState['stockTrackingProfiles'][string]
 type TTradingAccount = AppState['stockTradingBooks'][string]
@@ -519,7 +520,8 @@ export class StateStore {
         fixedFeeDefaults: state.fixedFeeDefaults,
         portfolioSchemaVersion: state.portfolioSchemaVersion,
         portfolioPerformanceAdjustments: state.portfolioPerformanceAdjustments ?? {},
-        portfolioPerformanceCache: state.portfolioPerformanceCache
+        portfolioPerformanceCache: state.portfolioPerformanceCache,
+        mobileTradeReceipts: state.mobileTradeReceipts
       } satisfies PortfolioMetaState,
       revision,
       previous?.portfolioMeta,
@@ -715,7 +717,8 @@ export class StateStore {
       fixedFeeDefaults: state.fixedFeeDefaults,
       portfolioSchemaVersion: state.portfolioSchemaVersion,
       portfolioPerformanceAdjustments: state.portfolioPerformanceAdjustments ?? {},
-      portfolioPerformanceCache: state.portfolioPerformanceCache
+      portfolioPerformanceCache: state.portfolioPerformanceCache,
+      mobileTradeReceipts: state.mobileTradeReceipts
     } satisfies PortfolioMetaState)
     for (const [quoteId, profile] of Object.entries(state.stockTrackingProfiles)) {
       this.committedDocuments.set(`tracking-profile:${quoteId}`, profile)

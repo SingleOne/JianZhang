@@ -77,6 +77,11 @@ export class DailyMarketScanService {
     return this.snapshot
   }
 
+  async getSavedResult(): Promise<DailyMarketScanResult | null> {
+    await this.initialization
+    return this.getResult()
+  }
+
   getState(): DailyMarketScanState {
     return {
       ...this.state,

@@ -111,7 +111,7 @@ describe('independent base trades', () => {
       'CNY'
     )
 
-    expect(result.error).toBe('卖出数量不能超过组合账本中的可用持仓数量')
+    expect(result.error).toContain('可卖数量不足')
   })
 
   it('allows updating a later base record when the account already has an earlier ledger error', () => {
@@ -159,14 +159,14 @@ describe('independent base trades', () => {
       { quantity: 3_200, cost: 10, openedToday: false }
     )
 
-    expect(result.error).toBe('卖出数量不能超过组合账本中的可用持仓数量')
+    expect(result.error).toContain('可卖数量不足')
   })
 
   it('prevents deleting an opening balance when later T trades depend on it', () => {
     const repaired = upsertIndependentBaseTrade(account(), trade(), 'CN', 'CNY')
     const result = deleteIndependentBaseTrade(repaired.account, 'opening', 'CN', 'CNY')
 
-    expect(result.error).toBe('卖出数量不能超过组合账本中的可用持仓数量')
+    expect(result.error).toContain('可卖数量不足')
   })
 
   it('allows deleting a later base record when the account already has an earlier ledger error', () => {
@@ -196,6 +196,6 @@ describe('independent base trades', () => {
       openedToday: false
     })
 
-    expect(result.error).toBe('卖出数量不能超过组合账本中的可用持仓数量')
+    expect(result.error).toContain('可卖数量不足')
   })
 })

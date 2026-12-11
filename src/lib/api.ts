@@ -1178,6 +1178,9 @@ const demoApi: StockDesktopApi = {
   async uploadUserDataToGitHub() {
     throw new Error('GitHub 同步仅在 Windows 桌面版中可用')
   },
+  async importMobileTrades() {
+    throw new Error('手机成交同步仅在见涨桌面端可用')
+  },
   async downloadUserDataFromGitHub() {
     throw new Error('GitHub 同步仅在 Windows 桌面版中可用')
   },

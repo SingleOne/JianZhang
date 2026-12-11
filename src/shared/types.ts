@@ -1,3 +1,4 @@
+import type { MobileTradeImportResult } from '../lib/mobile-trade-entry'
 import {
   BUILT_IN_MARKET_CALENDAR_END_YEARS,
   builtInMarketCalendar,
@@ -2832,6 +2833,7 @@ export function normalizeAppSettings(settings: Partial<AppSettings> | undefined)
 }
 
 export interface AppState {
+  mobileTradeReceipts?: string[]
   portfolioSchemaVersion?: 2
   securitiesAccounts?: SecuritiesAccounts
   feeSchemes?: BrokerFeeSchemes
@@ -3183,6 +3185,7 @@ export interface StockDesktopApi {
   saveGitHubSyncPassword: (password: string) => Promise<GitHubSyncSettings>
   disconnectGitHub: () => Promise<GitHubSyncSettings>
   uploadUserDataToGitHub: (overwriteRemote?: boolean) => Promise<GitHubSyncUploadResult>
+  importMobileTrades: () => Promise<MobileTradeImportResult>
   downloadUserDataFromGitHub: () => Promise<ConfigImportResult>
   applyGitHubGistRestore: (importId: string, version: string) => Promise<void>
   hideWindow: () => Promise<void>

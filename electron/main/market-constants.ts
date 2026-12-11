@@ -1,6 +1,6 @@
+import { EASTMONEY_QUOTE_FIELDS } from '../../src/shared/eastmoney-quote'
 import { BROWSER_USER_AGENT } from './http-user-agent'
 
-export const EASTMONEY_SEARCH_TOKEN = 'D43BF722C8E33A67B1BDCC6FDED9C901'
 export const EASTMONEY_RADAR_TOKEN = '7eea3edcaed734bea9cbfc24409ed989'
 
 export const EASTMONEY_HEADERS: Record<string, string> = {
@@ -21,29 +21,7 @@ export const SINA_HEADERS: Record<string, string> = {
   'User-Agent': BROWSER_USER_AGENT
 }
 
-export const MARKET_INDEX_QUOTE_IDS = new Set([
-  '1.000001',
-  '0.399001',
-  '0.399006',
-  '1.000016',
-  '1.000300',
-  '1.000688',
-  '1.000905',
-  '1.000852',
-  '0.899050',
-  '100.HSI',
-  '124.HSTECH',
-  '100.HSCEI',
-  '100.DJIA',
-  '100.NDX',
-  '100.SPX'
-])
-
 export const EASTMONEY_FIXED_PARAMS = {
-  search: {
-    type: '14',
-    count: '20'
-  },
   orderBook: {
     invt: '2',
     fltt: '2'
@@ -57,10 +35,6 @@ export const EASTMONEY_FIXED_PARAMS = {
     fqt: '1',
     end: '20500101'
   },
-  fundsFlow: {
-    lmt: '0',
-    klt: '1'
-  },
   radar: {
     pageIndex: '0',
     pageSize: '3000',
@@ -73,16 +47,14 @@ export const EASTMONEY_FIXED_PARAMS = {
 } as const
 
 export const EASTMONEY_FIELDS = {
-  quotes: 'f2,f3,f4,f5,f6,f8,f12,f13,f14,f15,f16,f17,f18,f20,f23,f115,f124,f352',
+  quotes: EASTMONEY_QUOTE_FIELDS,
   dailyMarketScanQuotes: 'f2,f3,f4,f5,f6,f8,f12,f13,f14,f15,f16,f17,f18,f124',
   orderBook:
     'f43,f58,f60,f531,f11,f12,f13,f14,f15,f16,f17,f18,f19,f20,f31,f32,f33,f34,f35,f36,f37,f38,f39,f40',
   intradayPrimary: 'f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13',
   intradaySecondary: 'f51,f52,f53,f54,f55,f56,f57,f58',
   historicalKlinePrimary: 'f1,f2,f3,f4,f5,f6',
-  historicalKlineSecondary: 'f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61',
-  fundsFlowPrimary: 'f1,f2,f3,f7',
-  fundsFlowSecondary: 'f51,f52,f53,f54,f55'
+  historicalKlineSecondary: 'f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61'
 } as const
 
 export const RADAR_TYPES = [

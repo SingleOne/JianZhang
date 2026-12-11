@@ -17,6 +17,7 @@ import {
   type AppState
 } from '../../src/shared/types'
 import type { UserDataBackupApiKeys } from '../../src/shared/user-data-backup'
+import type { MobileResearchSnapshot } from '../../src/shared/mobile-research'
 import { STATE_MANIFEST_FILE_NAME, StateStore } from './state-store'
 import { UserDataBackupService } from './user-data-backup-service'
 
@@ -81,6 +82,41 @@ describe('UserDataBackupService', () => {
     const changedData = restarted.createArchive(state(), '18.0.7', { openai: 'changed-key' })
     expect(changedData.metadata.version).not.toBe(first.metadata.version)
     expect(changedData.metadata.generatedAt).toBe('2026-10-16T05:00:00.000Z')
+  })
+
+  it('carries a compact research snapshot across backup, restore and re-export', () => {
+    const source = new UserDataBackupService(temporaryDirectory())
+    const legacy = source.create(state(), '20.9.4', {})
+    expect(legacy.mobileResearch).toBeUndefined()
+    const research: MobileResearchSnapshot = {
+      schemaVersion: 1,
+      scan: {
+        date: '2026-10-15',
+        generatedAt: '2026-10-15T09:00:00.000Z',
+        rows: []
+      }
+    }
+    source.saveMobileResearch(research)
+    const { document, metadata } = source.createArchive(state(), '20.9.4', {})
+    expect(document.mobileResearch).toEqual(research)
+    expect(document.files).toEqual([])
+
+    const destination = new UserDataBackupService(temporaryDirectory())
+    const restore = (backup: unknown) => {
+      const prepared = destination.prepare(JSON.parse(JSON.stringify(backup)))
+      destination.apply(prepared.importId, {
+        currentApiKeys: {},
+        replaceState: (next) => next,
+        createStateRecoveryPoint: () => undefined,
+        restoreStateRecoveryPoint: () => state(),
+        replaceAiApiKeys: () => undefined
+      })
+    }
+    restore(document)
+    expect(destination.create(state(), '20.9.4', {}).mobileResearch).toEqual(research)
+    expect(source.createArchive(state(), '20.9.4', {}).metadata).toEqual(metadata)
+    restore(legacy)
+    expect(destination.create(state(), '20.9.4', {}).mobileResearch).toBeUndefined()
   })
 
   it('reports the latest modification time from local data included in backups', () => {

@@ -1373,6 +1373,29 @@ export default function App() {
     }
   }, [confirm, reportError])
 
+  const importMobileTrades = useCallback(async () => {
+    setGitHubSyncBusy(true)
+    setGitHubSyncError('')
+    setGitHubUploadNotice('')
+    try {
+      const result = await stockApi.importMobileTrades()
+      setGitHubUploadNotice(
+        result.imported > 0
+          ? `已导入 ${result.imported} 项手机变更。上传桌面备份后，手机会确认同步。`
+          : '暂无可导入的手机变更。'
+      )
+      if (result.conflicts.length > 0) {
+        setGitHubSyncError(
+          result.conflicts.map(({ quoteId, reason }) => `${quoteId} ${reason}`).join('。')
+        )
+      }
+    } catch (reason) {
+      setGitHubSyncError(reason instanceof Error ? reason.message : '导入手机变更失败')
+    } finally {
+      setGitHubSyncBusy(false)
+    }
+  }, [])
+
   const downloadUserDataFromGitHub = useCallback(async () => {
     setGitHubSyncBusy(true)
     setGitHubSyncDownloading(true)
@@ -1539,6 +1562,7 @@ export default function App() {
                   onSaveGitHubSyncPassword={saveGitHubSyncPassword}
                   onUploadUserDataToGitHub={uploadUserDataToGitHub}
                   onDownloadUserDataFromGitHub={downloadUserDataFromGitHub}
+                  onImportMobileTrades={importMobileTrades}
                   onRefreshGitHubSyncSettings={refreshGitHubSyncSettings}
                   onRefreshTradingCalendar={refreshTradingCalendar}
                   calendarRefreshing={calendarRefreshing}
