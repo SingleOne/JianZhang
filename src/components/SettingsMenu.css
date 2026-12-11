@@ -461,14 +461,14 @@
   cursor: default;
 }
 
-.github-sync-management {
+.gist-sync-management {
   display: grid;
   gap: 10px;
   padding: 14px 0 2px;
   border-top: 1px solid var(--border);
 }
 
-.github-sync-heading {
+.gist-sync-heading {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -476,33 +476,22 @@
   color: var(--muted);
 }
 
-.github-sync-heading-copy {
+.gist-sync-heading-copy {
   min-width: 0;
   display: grid;
   gap: 3px;
 }
 
-.github-sync-title {
-  display: inline-flex;
+.gist-account-row {
+  display: flex;
   align-items: center;
-  gap: 6px;
-}
-
-.github-sync-title svg {
-  flex: 0 0 auto;
-  color: #24292f;
-}
-
-.github-connection-summary {
-  display: inline-flex;
-  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   color: var(--subtle);
   font-size: 12px;
-  font-weight: 400;
-  white-space: nowrap;
 }
 
-.github-connection-summary button {
+.gist-account-row button {
   padding: 0;
   color: var(--blue);
   background: transparent;
@@ -512,28 +501,27 @@
   cursor: pointer;
 }
 
-.github-connection-summary button:hover:not(:disabled) {
-  color: #9c2a10;
+.gist-account-row button:hover:not(:disabled) {
   text-decoration: underline;
 }
 
-.github-connection-summary button:disabled {
+.gist-account-row button:disabled {
   color: #a1a9b8;
   cursor: default;
 }
 
-.github-sync-heading strong,
-.github-sync-heading small,
-.github-sync-status {
+.gist-sync-heading strong,
+.gist-sync-heading small,
+.gist-sync-status {
   font-size: 12px;
 }
 
-.github-sync-heading small,
-.github-sync-status {
+.gist-sync-heading small,
+.gist-sync-status {
   color: var(--subtle);
 }
 
-.github-connect-button {
+.gist-connect-button {
   height: 36px;
   display: inline-flex;
   align-items: center;
@@ -548,31 +536,28 @@
   cursor: pointer;
 }
 
-.github-connect-button:disabled {
+.gist-connect-button:disabled {
   color: #a1a9b8;
   background: var(--surface-muted);
   border-color: var(--border-strong);
   cursor: default;
 }
 
-.github-connected-panel {
+.gist-connected-panel {
   display: grid;
   gap: 8px;
 }
 
-.github-gist-target {
-  overflow: hidden;
+.gist-target {
   padding: 9px 10px;
   color: #526075;
   background: var(--surface-muted);
   border: 1px solid var(--border);
   border-radius: 7px;
   font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.github-password-panel {
+.gist-password-panel {
   display: grid;
   gap: 7px;
   padding: 10px;
@@ -582,8 +567,8 @@
   border-radius: 7px;
 }
 
-.github-password-heading,
-.github-password-heading > span {
+.gist-password-heading,
+.gist-password-heading > span {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -591,12 +576,12 @@
   font-size: 12px;
 }
 
-.github-password-heading > span {
+.gist-password-heading > span {
   min-width: 0;
   justify-content: flex-start;
 }
 
-.github-password-heading small {
+.gist-password-heading small {
   overflow: hidden;
   color: var(--subtle);
   font-weight: 400;
@@ -604,9 +589,9 @@
   white-space: nowrap;
 }
 
-.github-password-heading button,
-.github-password-value button,
-.github-password-editor-actions button {
+.gist-password-heading button,
+.gist-password-value button,
+.gist-password-editor-actions button {
   min-height: 30px;
   display: inline-flex;
   align-items: center;
@@ -621,7 +606,7 @@
   cursor: pointer;
 }
 
-.github-password-heading button {
+.gist-password-heading button {
   flex: 0 0 auto;
   min-height: auto;
   padding: 0;
@@ -629,14 +614,14 @@
   border: 0;
 }
 
-.github-password-value {
+.gist-password-value {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 34px 34px;
   gap: 5px;
 }
 
-.github-password-value input,
-.github-password-editor input {
+.gist-password-value input,
+.gist-password-editor input {
   min-width: 0;
   height: 34px;
   padding: 0 9px;
@@ -648,78 +633,77 @@
   font-size: 12px;
 }
 
-.github-password-editor {
+.gist-password-editor {
   display: grid;
   gap: 7px;
 }
 
-.github-password-editor label {
+.gist-password-editor label {
   display: grid;
   gap: 4px;
   font-size: 12px;
 }
 
-.github-password-editor-actions {
+.gist-password-editor-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.github-password-editor-actions button.is-primary {
+.gist-password-editor-actions button.is-primary {
   color: #ffffff;
   background: #24292f;
   border-color: #24292f;
 }
 
-.github-password-heading button:hover:not(:disabled),
-.github-password-value button:hover:not(:disabled),
-.github-password-editor-actions button:hover:not(:disabled) {
+.gist-password-heading button:hover:not(:disabled),
+.gist-password-value button:hover:not(:disabled),
+.gist-password-editor-actions button:hover:not(:disabled) {
   color: var(--blue);
   border-color: #a9c3f8;
 }
 
-.github-password-editor-actions button.is-primary:hover:not(:disabled) {
+.gist-password-editor-actions button.is-primary:hover:not(:disabled) {
   color: #ffffff;
   background: #111827;
   border-color: #111827;
 }
 
-.github-password-heading button:disabled,
-.github-password-value button:disabled,
-.github-password-editor-actions button:disabled {
+.gist-password-heading button:disabled,
+.gist-password-value button:disabled,
+.gist-password-editor-actions button:disabled {
   color: #a1a9b8;
   cursor: default;
 }
 
-.github-password-panel small,
-.github-password-message,
-.github-password-warning {
+.gist-password-panel small,
+.gist-password-message,
+.gist-password-warning {
   font-size: 12px;
 }
 
-.github-password-message {
+.gist-password-message {
   color: var(--blue);
 }
 
-.github-password-warning {
+.gist-password-warning {
   color: #b54708;
 }
 
-.github-connected-panel small,
-.github-device-code small,
-.github-oauth-unavailable {
+.gist-connected-panel small,
+.gist-device-code small {
   color: var(--subtle);
   font-size: 12px;
 }
 
-.github-connected-panel .github-sync-error,
-.github-sync-error {
+.gist-connected-panel .gist-sync-error,
+.gist-sync-error {
   color: #b4232e;
   font-size: 12px;
   line-height: 1.5;
 }
 
-.github-device-code {
+.gist-device-code {
   display: grid;
   gap: 4px;
   padding: 10px;
@@ -730,20 +714,20 @@
   font-size: 12px;
 }
 
-.github-device-code strong {
+.gist-device-code strong {
   color: var(--blue);
   font-size: 18px;
   letter-spacing: 2px;
 }
 
-.github-device-code-value {
+.gist-device-code-value {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
 
-.github-device-code-value button {
+.gist-device-code-value button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -757,18 +741,18 @@
   cursor: pointer;
 }
 
-.github-device-code-value button:hover {
+.gist-device-code-value button:hover {
   background: var(--blue-soft);
   border-color: var(--blue);
 }
 
-.github-sync-actions {
+.gist-sync-actions {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 8px;
 }
 
-.github-sync-status {
+.gist-sync-status {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
@@ -776,22 +760,17 @@
   line-height: 1.6;
 }
 
-.github-sync-version {
+.gist-sync-version {
   min-width: 0;
   display: grid;
   gap: 2px;
 }
 
-.github-sync-file-hash {
-  overflow-wrap: anywhere;
+.gist-sync-archive-version {
   user-select: text;
 }
 
-.github-sync-archive-version {
-  user-select: text;
-}
-
-.github-sync-actions button {
+.gist-sync-actions button {
   height: 34px;
   display: inline-flex;
   align-items: center;
@@ -806,13 +785,19 @@
   cursor: pointer;
 }
 
-.github-sync-actions button:hover:not(:disabled) {
+.gist-sync-actions button:hover:not(:disabled) {
   color: var(--blue);
   border-color: #a9c3f8;
   background: var(--surface-muted);
 }
 
-.github-sync-actions button:disabled {
+.gist-sync-actions button[aria-pressed='true'] {
+  color: var(--blue);
+  background: var(--blue-soft);
+  border-color: var(--blue);
+}
+
+.gist-sync-actions button:disabled {
   color: #a1a9b8;
   cursor: default;
 }

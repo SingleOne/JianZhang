@@ -1,17 +1,10 @@
 import { useAppStateField } from '../lib/data-center/hooks'
-import { useCacheSummary, useGitHubSyncSettings } from '../lib/data-center/runtime-hooks'
+import { useCacheSummary } from '../lib/data-center/runtime-hooks'
 import {
-  CloudDownload,
-  CloudUpload,
-  Copy,
   Download,
-  Eye,
-  EyeOff,
-  KeyRound,
   Monitor,
   Moon,
   RefreshCw,
-  Sparkles,
   Settings2,
   Sun,
   Upload
@@ -25,11 +18,13 @@ import {
   type AppThemePreference,
   type CacheCategoryId,
   type DataSnapshotRuntimeState,
-  type GitHubDeviceAuthorization,
   type MarketIndexId
 } from '../shared/types'
 import { applyAppThemePreference } from '../lib/theme'
 import { AppButton } from './AppButton'
+import { GistSyncSettings } from './GistSyncSettings'
+import type { useGistSync } from '../hooks/useGistSync'
+import { formatFileSize } from '../lib/format'
 import { AppInput } from './AppFormControls'
 import { stockApi } from '../lib/api'
 import { MenuBarSettings } from './MenuBarSettings'
@@ -48,15 +43,6 @@ const MARKET_INDEX_GROUPS = (['CN', 'HK', 'US'] as const).map((market) => ({
   options: MARKET_INDEX_OPTIONS.filter((index) => index.market === market)
 }))
 
-export type GitHubSyncUploadPhase = 'idle' | 'checking' | 'confirming' | 'uploading'
-
-const GITHUB_UPLOAD_LABELS: Record<GitHubSyncUploadPhase, string> = {
-  idle: '上传到 Gist',
-  checking: '检查远程版本…',
-  confirming: '等待确认…',
-  uploading: '上传中…'
-}
-
 interface SettingsMenuProps {
   open: boolean
   onToggle: () => void
@@ -66,22 +52,7 @@ interface SettingsMenuProps {
   onImportConfig: () => void
   onExportConfig: () => void
   configBusy: boolean
-  githubSyncPassword: string | null
-  githubGistLoading: boolean
-  githubSyncPasswordSaving: boolean
-  githubSyncError: string
-  githubDeviceAuthorization: GitHubDeviceAuthorization | null
-  githubSyncBusy: boolean
-  githubSyncUploadPhase: GitHubSyncUploadPhase
-  githubSyncDownloading: boolean
-  onConnectGitHub: () => void
-  onDisconnectGitHub: () => void
-  onGenerateGitHubSyncPassword: () => Promise<string>
-  onSaveGitHubSyncPassword: (password: string) => Promise<boolean>
-  onUploadUserDataToGitHub: () => void
-  onDownloadUserDataFromGitHub: () => void
-  onImportMobileTrades: () => void
-  onRefreshGitHubSyncSettings: () => void
+  gistSync: ReturnType<typeof useGistSync>
   onRefreshTradingCalendar: () => void
   calendarRefreshing: boolean
   onRefreshExchangeRates: () => void
@@ -119,21 +90,6 @@ const THEME_OPTIONS = [
   icon: typeof Monitor
 }[]
 
-function GitHubIcon({ size }: { size: number }) {
-  return (
-    <svg
-      aria-hidden="true"
-      focusable="false"
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="currentColor"
-    >
-      <path d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2.23c-3.22.7-3.9-1.37-3.9-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.17.08 1.78 1.2 1.78 1.2 1.04 1.78 2.72 1.27 3.38.97.1-.75.4-1.27.74-1.56-2.57-.29-5.27-1.29-5.27-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.16 1.18a10.96 10.96 0 0 1 5.75 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.4-2.71 5.38-5.29 5.67.42.36.79 1.06.79 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .7Z" />
-    </svg>
-  )
-}
-
 function formatCalendarRefreshTime(value: string | null): string {
   if (!value) return '尚未在线刷新'
   return new Date(value).toLocaleString('zh-CN', {
@@ -156,13 +112,6 @@ function dataStatusLabel(state: DataSnapshotRuntimeState): string {
   return '尚无数据'
 }
 
-function formatCacheSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
-}
-
 export function SettingsMenu({
   open,
   onToggle,
@@ -172,22 +121,7 @@ export function SettingsMenu({
   onImportConfig,
   onExportConfig,
   configBusy,
-  githubSyncPassword,
-  githubGistLoading,
-  githubSyncPasswordSaving,
-  githubSyncError,
-  githubDeviceAuthorization,
-  githubSyncBusy,
-  githubSyncUploadPhase,
-  githubSyncDownloading,
-  onConnectGitHub,
-  onDisconnectGitHub,
-  onGenerateGitHubSyncPassword,
-  onSaveGitHubSyncPassword,
-  onUploadUserDataToGitHub,
-  onDownloadUserDataFromGitHub,
-  onImportMobileTrades,
-  onRefreshGitHubSyncSettings,
+  gistSync,
   onRefreshTradingCalendar,
   calendarRefreshing,
   onRefreshExchangeRates,
@@ -200,17 +134,10 @@ export function SettingsMenu({
 }: SettingsMenuProps) {
   const settings = useAppStateField('settings')
   const cacheSummary = useCacheSummary(open)
-  const githubSyncSettings = useGitHubSyncSettings(open)
   const isMacOS = stockApi.platform === 'macos'
   const [activeTab, setActiveTab] = useState<SettingsTab>('market')
-  const [githubPasswordEditing, setGitHubPasswordEditing] = useState(false)
-  const [githubPasswordVisible, setGitHubPasswordVisible] = useState(false)
-  const [githubPasswordDraft, setGitHubPasswordDraft] = useState('')
-  const [githubPasswordConfirmation, setGitHubPasswordConfirmation] = useState('')
-  const [githubPasswordMessage, setGitHubPasswordMessage] = useState('')
   const [cacheAdvancedOpen, setCacheAdvancedOpen] = useState(false)
   const [selectedCacheIds, setSelectedCacheIds] = useState<CacheCategoryId[]>([])
-  const githubControlsDisabled = githubSyncBusy || githubGistLoading
 
   const defaultCacheIds =
     cacheSummary?.categories
@@ -224,37 +151,6 @@ export function SettingsMenu({
       if (selected) return current.includes(categoryId) ? current : [...current, categoryId]
       return current.filter((id) => id !== categoryId)
     })
-  }
-
-  const editGitHubPassword = () => {
-    setGitHubPasswordDraft(githubSyncPassword ?? '')
-    setGitHubPasswordConfirmation(githubSyncPassword ?? '')
-    setGitHubPasswordMessage('')
-    setGitHubPasswordEditing(true)
-  }
-
-  const generateGitHubPassword = async () => {
-    const generated = await onGenerateGitHubSyncPassword()
-    if (!generated) return
-    setGitHubPasswordDraft(generated)
-    setGitHubPasswordConfirmation(generated)
-    setGitHubPasswordVisible(true)
-    setGitHubPasswordMessage('已生成安全密钥，保存前可以自行修改')
-  }
-
-  const saveGitHubPassword = async () => {
-    if (!githubPasswordDraft.trim()) {
-      setGitHubPasswordMessage('请输入同步密码')
-      return
-    }
-    if (githubPasswordDraft !== githubPasswordConfirmation) {
-      setGitHubPasswordMessage('两次输入的同步密码不一致')
-      return
-    }
-    if (await onSaveGitHubSyncPassword(githubPasswordDraft)) {
-      setGitHubPasswordEditing(false)
-      setGitHubPasswordMessage('')
-    }
   }
 
   const toggleMarketIndex = (indexId: MarketIndexId, selected: boolean) => {
@@ -295,13 +191,7 @@ export function SettingsMenu({
   }
 
   return (
-    <details
-      className="settings-menu"
-      open={open}
-      onToggle={(event) => {
-        if (event.currentTarget.open && activeTab === 'data') onRefreshGitHubSyncSettings()
-      }}
-    >
+    <details className="settings-menu" open={open}>
       <summary
         className="secondary-button"
         title="设置"
@@ -326,10 +216,7 @@ export function SettingsMenu({
               aria-selected={activeTab === tab.id}
               aria-controls={`settings-panel-${tab.id}`}
               className={activeTab === tab.id ? 'is-active' : ''}
-              onClick={() => {
-                setActiveTab(tab.id)
-                if (tab.id === 'data') onRefreshGitHubSyncSettings()
-              }}
+              onClick={() => setActiveTab(tab.id)}
               key={tab.id}
             >
               {tab.label}
@@ -792,7 +679,7 @@ export function SettingsMenu({
                         .filter((category) => category.group === 'default')
                         .map((category) => (
                           <span key={category.id}>
-                            {category.label} {formatCacheSize(category.sizeBytes)}
+                            {category.label} {formatFileSize(category.sizeBytes)}
                           </span>
                         ))}
                     </>
@@ -835,7 +722,7 @@ export function SettingsMenu({
                             {category.group === 'separate' ? ' · 需单独确认' : ''}
                           </strong>
                           <small>
-                            {category.description} · {formatCacheSize(category.sizeBytes)}
+                            {category.description} · {formatFileSize(category.sizeBytes)}
                           </small>
                         </span>
                       </label>
@@ -859,317 +746,25 @@ export function SettingsMenu({
                   </small>
                 </span>
                 <span className="config-management-actions">
-                  <button type="button" onClick={onImportConfig} disabled={configBusy}>
+                  <AppButton
+                    variant="plain"
+                    onClick={onImportConfig}
+                    disabled={configBusy || Boolean(gistSync.backupAction)}
+                  >
                     <Upload size={15} />
                     导入用户数据
-                  </button>
-                  <button type="button" onClick={onExportConfig} disabled={configBusy}>
+                  </AppButton>
+                  <AppButton
+                    variant="plain"
+                    onClick={onExportConfig}
+                    disabled={configBusy || Boolean(gistSync.backupAction)}
+                  >
                     <Download size={15} />
                     导出用户数据
-                  </button>
+                  </AppButton>
                 </span>
               </div>
-              <div className="github-sync-management">
-                <span className="github-sync-heading">
-                  <span className="github-sync-heading-copy">
-                    <span className="github-sync-title">
-                      <strong>GitHub Gist 同步</strong>
-                      <GitHubIcon size={16} />
-                      {githubSyncSettings.connected ? (
-                        <span className="github-connection-summary">
-                          （已连接 {githubSyncSettings.accountLogin ?? 'GitHub 账号'} ·{' '}
-                          <button
-                            type="button"
-                            onClick={onDisconnectGitHub}
-                            disabled={githubControlsDisabled}
-                          >
-                            断开
-                          </button>
-                          ）
-                        </span>
-                      ) : null}
-                    </span>
-                    <small>使用本机同步密码加密后保存到 Secret Gist</small>
-                  </span>
-                </span>
-                {!githubSyncSettings.connected ? (
-                  <button
-                    className="github-connect-button"
-                    type="button"
-                    onClick={onConnectGitHub}
-                    disabled={githubSyncBusy || !githubSyncSettings.oauthAvailable}
-                  >
-                    <GitHubIcon size={15} />
-                    {githubSyncBusy ? '等待网页授权…' : '连接 GitHub'}
-                  </button>
-                ) : (
-                  <div className="github-connected-panel">
-                    <div className="github-gist-target">
-                      {githubGistLoading ? (
-                        '正在自动查找 Gist…'
-                      ) : githubSyncSettings.gistId ? (
-                        <>
-                          <strong>Secret Gist 已绑定</strong> ·{' '}
-                          {githubSyncSettings.requiresRemoteRestore
-                            ? '远程版本与本机同步记录不一致，上传时会提示覆盖风险'
-                            : `Gist ${githubSyncSettings.gistId.slice(0, 10)} · jianzhang-user-data.json`}
-                        </>
-                      ) : (
-                        <>
-                          <strong>尚未创建同步 Gist</strong> · 首次上传时自动创建，无需填写 Gist
-                          链接
-                        </>
-                      )}
-                    </div>
-                    {githubSyncError ? (
-                      <small className="github-sync-error">{githubSyncError}</small>
-                    ) : null}
-                  </div>
-                )}
-                {githubDeviceAuthorization ? (
-                  <div className="github-device-code">
-                    <span>请在已打开的 GitHub 网页输入验证码</span>
-                    <span className="github-device-code-value">
-                      <strong>{githubDeviceAuthorization.userCode}</strong>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void navigator.clipboard.writeText(githubDeviceAuthorization.userCode)
-                        }
-                        aria-label="复制 GitHub 设备验证码"
-                        title="复制验证码"
-                      >
-                        <Copy size={15} />
-                      </button>
-                    </span>
-                    <small>验证码已复制，完成授权后应用会自动继续</small>
-                  </div>
-                ) : null}
-                {!githubSyncSettings.connected && githubSyncError ? (
-                  <small className="github-sync-error">{githubSyncError}</small>
-                ) : null}
-                {!githubSyncSettings.oauthAvailable ? (
-                  <small className="github-oauth-unavailable">
-                    当前构建未配置 GitHub OAuth App Client ID，暂时不能发起网页授权
-                  </small>
-                ) : null}
-                {githubSyncSettings.connected || githubSyncSettings.hasStoredPassword ? (
-                  <div className="github-password-panel">
-                    <span className="github-password-heading">
-                      <span>
-                        <KeyRound size={15} />
-                        <strong>同步密码</strong>
-                        {githubSyncSettings.syncPasswordReady && !githubPasswordEditing ? (
-                          <small>已绑定本机；本地显示和使用不需要再次验证</small>
-                        ) : null}
-                      </span>
-                      {githubSyncSettings.connected &&
-                      githubSyncSettings.syncPasswordReady &&
-                      !githubPasswordEditing ? (
-                        <button
-                          type="button"
-                          onClick={editGitHubPassword}
-                          disabled={githubControlsDisabled}
-                        >
-                          更换
-                        </button>
-                      ) : null}
-                    </span>
-                    {githubSyncSettings.syncPasswordReady && !githubPasswordEditing ? (
-                      <div className="github-password-value">
-                        <input
-                          type={githubPasswordVisible ? 'text' : 'password'}
-                          value={githubSyncPassword ?? ''}
-                          readOnly
-                          aria-label="本机保存的 GitHub Gist 同步密码"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setGitHubPasswordVisible((visible) => !visible)}
-                          disabled={githubControlsDisabled}
-                          aria-label={githubPasswordVisible ? '隐藏同步密码' : '显示同步密码'}
-                          title={githubPasswordVisible ? '隐藏同步密码' : '显示同步密码'}
-                        >
-                          {githubPasswordVisible ? <EyeOff size={15} /> : <Eye size={15} />}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (githubSyncPassword) {
-                              void navigator.clipboard.writeText(githubSyncPassword)
-                            }
-                          }}
-                          disabled={githubControlsDisabled}
-                          aria-label="复制同步密码"
-                          title="复制同步密码"
-                        >
-                          <Copy size={15} />
-                        </button>
-                      </div>
-                    ) : githubSyncSettings.connected ? (
-                      <div className="github-password-editor">
-                        <label>
-                          <span>同步密码</span>
-                          <input
-                            type={githubPasswordVisible ? 'text' : 'password'}
-                            value={githubPasswordDraft}
-                            onChange={(event) => setGitHubPasswordDraft(event.target.value)}
-                            disabled={githubControlsDisabled}
-                            placeholder="由你设置，或使用安全密钥生成器"
-                            autoComplete="new-password"
-                          />
-                        </label>
-                        <label>
-                          <span>确认密码</span>
-                          <input
-                            type={githubPasswordVisible ? 'text' : 'password'}
-                            value={githubPasswordConfirmation}
-                            onChange={(event) => setGitHubPasswordConfirmation(event.target.value)}
-                            disabled={githubControlsDisabled}
-                            placeholder="再次输入同步密码"
-                            autoComplete="new-password"
-                          />
-                        </label>
-                        <span className="github-password-editor-actions">
-                          <button
-                            type="button"
-                            onClick={() => setGitHubPasswordVisible((visible) => !visible)}
-                            disabled={githubControlsDisabled}
-                          >
-                            {githubPasswordVisible ? <EyeOff size={14} /> : <Eye size={14} />}
-                            {githubPasswordVisible ? '隐藏' : '显示'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void generateGitHubPassword()}
-                            disabled={githubControlsDisabled}
-                          >
-                            <Sparkles size={14} />
-                            生成安全密钥
-                          </button>
-                          {githubSyncSettings.syncPasswordReady ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setGitHubPasswordEditing(false)
-                                setGitHubPasswordMessage('')
-                              }}
-                              disabled={githubControlsDisabled}
-                            >
-                              取消
-                            </button>
-                          ) : null}
-                          <button
-                            className="is-primary"
-                            type="button"
-                            onClick={() => void saveGitHubPassword()}
-                            disabled={githubControlsDisabled}
-                          >
-                            {githubSyncPasswordSaving ? '保存中…' : '保存并绑定本机'}
-                          </button>
-                        </span>
-                        {githubPasswordMessage ? (
-                          <small className="github-password-message">{githubPasswordMessage}</small>
-                        ) : githubPasswordDraft && githubPasswordDraft.length < 12 ? (
-                          <small className="github-password-warning">
-                            密码较短，Gist 链接泄露后更容易被离线破解
-                          </small>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-                {githubSyncSettings.connected ? (
-                  <div className="github-sync-actions">
-                    <button
-                      type="button"
-                      onClick={onDownloadUserDataFromGitHub}
-                      disabled={
-                        githubControlsDisabled ||
-                        !githubSyncSettings.gistId ||
-                        !githubSyncSettings.syncPasswordReady
-                      }
-                    >
-                      {githubSyncDownloading ? (
-                        <RefreshCw size={15} className="is-spinning" />
-                      ) : (
-                        <CloudDownload size={15} />
-                      )}
-                      {githubSyncDownloading ? '恢复中…' : '从 GitHub 恢复'}
-                    </button>
-                    <AppButton
-                      variant="plain"
-                      onClick={onImportMobileTrades}
-                      disabled={
-                        githubControlsDisabled ||
-                        !githubSyncSettings.gistId ||
-                        !githubSyncSettings.syncPasswordReady
-                      }
-                    >
-                      导入手机变更
-                    </AppButton>
-                    <AppButton
-                      variant="plain"
-                      onClick={onUploadUserDataToGitHub}
-                      disabled={githubControlsDisabled || !githubSyncSettings.syncPasswordReady}
-                      aria-busy={
-                        githubSyncUploadPhase === 'checking' ||
-                        githubSyncUploadPhase === 'uploading'
-                      }
-                    >
-                      {githubSyncUploadPhase === 'checking' ||
-                      githubSyncUploadPhase === 'uploading' ? (
-                        <RefreshCw size={15} className="is-spinning" />
-                      ) : (
-                        <CloudUpload size={15} />
-                      )}
-                      {GITHUB_UPLOAD_LABELS[githubSyncUploadPhase]}
-                    </AppButton>
-                  </div>
-                ) : null}
-                {githubSyncSettings.localDataGeneratedAt || githubSyncSettings.gistId ? (
-                  <small className="github-sync-status">
-                    <span className="github-sync-version">
-                      <span>
-                        本地版本
-                        {githubSyncSettings.localDataSizeBytes !== undefined
-                          ? ` · ${formatCacheSize(githubSyncSettings.localDataSizeBytes)}`
-                          : ''}
-                      </span>
-                      <span className="github-sync-archive-version">
-                        版本号：{githubSyncSettings.localDataVersion?.slice(0, 12) ?? '--'}
-                      </span>
-                      <span>
-                        打包时间：
-                        {githubSyncSettings.localDataGeneratedAt
-                          ? formatCalendarRefreshTime(githubSyncSettings.localDataGeneratedAt)
-                          : '--'}
-                      </span>
-                    </span>
-                    <span className="github-sync-version">
-                      <span>
-                        远程版本
-                        {githubSyncSettings.remoteDataSizeBytes !== undefined
-                          ? ` · ${formatCacheSize(githubSyncSettings.remoteDataSizeBytes)}`
-                          : ''}
-                      </span>
-                      <span className="github-sync-archive-version">
-                        版本号：
-                        {githubSyncSettings.remoteDataVersion?.slice(0, 12) ??
-                          (githubSyncSettings.gistId ? '旧备份，重新上传后可直接读取' : '--')}
-                      </span>
-                      <span>
-                        打包时间：
-                        {githubSyncSettings.remoteDataGeneratedAt
-                          ? formatCalendarRefreshTime(githubSyncSettings.remoteDataGeneratedAt)
-                          : githubSyncSettings.gistId
-                            ? '旧备份，重新上传后可直接读取'
-                            : '暂无备份'}
-                      </span>
-                    </span>
-                  </small>
-                ) : null}
-              </div>
+              <GistSyncSettings sync={gistSync} enabled={open} configBusy={configBusy} />
             </>
           ) : null}
         </div>

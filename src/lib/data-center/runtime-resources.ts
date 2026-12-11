@@ -1,8 +1,13 @@
-import type { GitHubSyncSettings, StockDesktopApi } from '../../shared/types'
+import type {
+  GistSyncBackupSource,
+  GistSyncProvider,
+  GistSyncSettings,
+  StockDesktopApi
+} from '../../shared/types'
 import type { createDetailCenter } from './details'
 
-export const EMPTY_GITHUB_SETTINGS: GitHubSyncSettings = {
-  oauthAvailable: false,
+export const EMPTY_GIST_SYNC_SETTINGS: GistSyncSettings = {
+  connectionAvailable: false,
   connected: false,
   hasStoredPassword: false,
   syncPasswordReady: false,
@@ -23,15 +28,18 @@ export function createRuntimeResources(
     )
   const cache = () =>
     details.resource('runtime:cache', () => transport.getCacheSummary(), options('runtime-cache'))
-  const github = () =>
+  const gist = (provider: GistSyncProvider) =>
     details.resource(
-      'runtime:github',
-      () => transport.getGitHubSyncSettings(),
-      options('runtime-github')
+      `runtime:gist:${provider}`,
+      () => transport.getGistSyncSettings(provider),
+      options(`runtime-gist-${provider}`)
     )
   let consumers = 0
   let stop: (() => void) | undefined
-  let writes: Promise<unknown> = Promise.resolve()
+  const writes: Record<GistSyncProvider, Promise<unknown>> = {
+    github: Promise.resolve(),
+    gitee: Promise.resolve()
+  }
   let disposed = false
   function reloadModules() {
     modules().invalidate(true)
@@ -39,20 +47,21 @@ export function createRuntimeResources(
       .request()
       .catch(() => undefined)
   }
-  function githubWrite<T>(
+  function gistWrite<T>(
+    provider: GistSyncProvider,
     operation: () => Promise<T>,
-    settings: (result: T) => ReturnType<StockDesktopApi['getGitHubSyncSettings']>
+    settings: (result: T) => GistSyncSettings | Promise<GistSyncSettings>
   ) {
-    const task = writes
+    const task = writes[provider]
       .catch(() => undefined)
       .then(async () => {
-        github().invalidate(true)
+        gist(provider).invalidate(true)
         const result = await operation()
         const next = await settings(result)
-        if (!disposed) github().update(next)
+        if (!disposed) gist(provider).update(next)
         return result
       })
-    writes = task
+    writes[provider] = task
     return task
   }
   return {
@@ -62,9 +71,7 @@ export function createRuntimeResources(
     get cache() {
       return cache()
     },
-    get github() {
-      return github()
-    },
+    gist,
     retainModules() {
       consumers += 1
       if (consumers === 1) {
@@ -86,44 +93,58 @@ export function createRuntimeResources(
         .catch(() => undefined)
     },
     completeGitHubLogin: (loginId: string) =>
-      githubWrite(
+      gistWrite(
+        'github',
         () => transport.completeGitHubLogin(loginId),
-        async (result) => result.settings
+        (result) => result.settings
       ),
-    refreshGitHubGist: () =>
-      githubWrite(
-        () => transport.refreshGitHubGist(),
-        async (result) => result
+    connectGiteeGist: (token: string) =>
+      gistWrite(
+        'gitee',
+        () => transport.connectGiteeGist(token),
+        (result) => result
       ),
-    saveGitHubSyncPassword: (password: string) =>
-      githubWrite(
-        () => transport.saveGitHubSyncPassword(password),
-        async (result) => result
+    refreshSyncGist: (provider: GistSyncProvider) =>
+      gistWrite(
+        provider,
+        () => transport.refreshSyncGist(provider),
+        (result) => result
       ),
-    disconnectGitHub: () =>
-      githubWrite(
-        () => transport.disconnectGitHub(),
-        async (result) => result
+    saveGistSyncPassword: (provider: GistSyncProvider, password: string) =>
+      gistWrite(
+        provider,
+        () => transport.saveGistSyncPassword(provider, password),
+        (result) => result
       ),
-    uploadUserDataToGitHub: (overwriteRemote?: boolean) =>
-      githubWrite(
-        () => transport.uploadUserDataToGitHub(overwriteRemote),
-        () => transport.getGitHubSyncSettings()
+    disconnectSyncGist: (provider: GistSyncProvider) =>
+      gistWrite(
+        provider,
+        () => transport.disconnectSyncGist(provider),
+        (result) => result
+      ),
+    uploadUserDataToGist: (provider: GistSyncProvider, expectedRemoteVersion: string | null) =>
+      gistWrite(
+        provider,
+        () => transport.uploadUserDataToGist(provider, expectedRemoteVersion),
+        () => transport.getGistSyncSettings(provider)
       ),
     importMobileTrades: () =>
-      githubWrite(
+      gistWrite(
+        'github',
         () => transport.importMobileTrades(),
-        () => transport.getGitHubSyncSettings()
+        () => transport.getGistSyncSettings('github')
       ),
-    downloadUserDataFromGitHub: () =>
-      githubWrite(
-        () => transport.downloadUserDataFromGitHub(),
-        () => transport.getGitHubSyncSettings()
+    downloadUserDataFromGist: (provider: GistSyncProvider) =>
+      gistWrite(
+        provider,
+        () => transport.downloadUserDataFromGist(provider),
+        () => transport.getGistSyncSettings(provider)
       ),
-    applyGitHubGistRestore: (importId: string, version: string) =>
-      githubWrite(
-        () => transport.applyGitHubGistRestore(importId, version),
-        () => transport.getGitHubSyncSettings()
+    applyGistRestore: (importId: string, source: GistSyncBackupSource) =>
+      gistWrite(
+        source.provider,
+        () => transport.applyGistRestore(importId, source),
+        () => transport.getGistSyncSettings(source.provider)
       ),
     dispose() {
       disposed = true

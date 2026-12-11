@@ -122,20 +122,23 @@ const api: StockDesktopBridge = {
     ipcRenderer.invoke('cache:clear', categoryIds) as Promise<CacheClearResult>,
   clearStockCaches: (quoteId: string, categoryIds: StockCacheCategoryId[]) =>
     ipcRenderer.invoke('stock-cache:clear', quoteId, categoryIds) as Promise<StockCacheClearResult>,
-  getGitHubSyncSettings: () => ipcRenderer.invoke('github-sync:settings:get'),
-  startGitHubLogin: () => ipcRenderer.invoke('github-sync:login:start'),
-  completeGitHubLogin: (loginId) => ipcRenderer.invoke('github-sync:login:complete', loginId),
-  refreshGitHubGist: () => ipcRenderer.invoke('github-sync:gist:refresh'),
-  getGitHubSyncPassword: () => ipcRenderer.invoke('github-sync:password:get'),
-  generateGitHubSyncPassword: () => ipcRenderer.invoke('github-sync:password:generate'),
-  saveGitHubSyncPassword: (password) => ipcRenderer.invoke('github-sync:password:save', password),
-  disconnectGitHub: () => ipcRenderer.invoke('github-sync:disconnect'),
-  uploadUserDataToGitHub: (overwriteRemote) =>
-    ipcRenderer.invoke('github-sync:upload', overwriteRemote),
-  importMobileTrades: () => ipcRenderer.invoke('github-sync:import-mobile-trades'),
-  downloadUserDataFromGitHub: () => ipcRenderer.invoke('github-sync:download'),
-  applyGitHubGistRestore: (importId, version) =>
-    ipcRenderer.invoke('github-sync:gist:restore-apply', importId, version),
+  getGistSyncSettings: (provider) => ipcRenderer.invoke('gist-sync:settings:get', provider),
+  startGitHubLogin: () => ipcRenderer.invoke('gist-sync:github:login:start'),
+  completeGitHubLogin: (loginId) => ipcRenderer.invoke('gist-sync:github:login:complete', loginId),
+  openGiteeTokenPage: () => ipcRenderer.invoke('gist-sync:gitee:token:open'),
+  connectGiteeGist: (token) => ipcRenderer.invoke('gist-sync:gitee:connect', token),
+  refreshSyncGist: (provider) => ipcRenderer.invoke('gist-sync:refresh', provider),
+  getGistSyncPassword: (provider) => ipcRenderer.invoke('gist-sync:password:get', provider),
+  generateGistSyncPassword: () => ipcRenderer.invoke('gist-sync:password:generate'),
+  saveGistSyncPassword: (provider, password) =>
+    ipcRenderer.invoke('gist-sync:password:save', provider, password),
+  disconnectSyncGist: (provider) => ipcRenderer.invoke('gist-sync:disconnect', provider),
+  uploadUserDataToGist: (provider, expectedRemoteVersion) =>
+    ipcRenderer.invoke('gist-sync:upload', provider, expectedRemoteVersion),
+  importMobileTrades: () => ipcRenderer.invoke('gist-sync:github:import-mobile-trades'),
+  downloadUserDataFromGist: (provider) => ipcRenderer.invoke('gist-sync:download', provider),
+  applyGistRestore: (importId, source) =>
+    ipcRenderer.invoke('gist-sync:restore-apply', importId, source),
   hideWindow: () => ipcRenderer.invoke('app:hide'),
   quitApp: () => ipcRenderer.invoke('app:quit'),
   getStopLossSnapshots: () => ipcRenderer.invoke('stop-loss:get'),

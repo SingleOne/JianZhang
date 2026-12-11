@@ -60,8 +60,10 @@ import type {
   FundsFlowResult,
   GitHubDeviceAuthorization,
   GitHubLoginResult,
-  GitHubSyncSettings,
-  GitHubSyncUploadResult,
+  GistSyncBackupSource,
+  GistSyncProvider,
+  GistSyncSettings,
+  GistSyncUploadResult,
   KlineAdjustment,
   KlinePeriod,
   KlineResult,
@@ -211,23 +213,28 @@ interface IpcHandlerDependencies {
     summary: UserDataBackupSummary
   }
   applyUserDataBackup: (importId: string) => void
-  getGitHubSyncSettings: () => GitHubSyncSettings
+  getGistSyncSettings: (provider: GistSyncProvider) => GistSyncSettings
   startGitHubLogin: () => Promise<GitHubDeviceAuthorization>
   completeGitHubLogin: (loginId: string) => Promise<GitHubLoginResult>
-  refreshGitHubGist: () => Promise<GitHubSyncSettings>
-  getGitHubSyncPassword: () => string | null
-  generateGitHubSyncPassword: () => string
-  saveGitHubSyncPassword: (password: string) => Promise<GitHubSyncSettings>
-  disconnectGitHub: () => GitHubSyncSettings
-  uploadUserDataToGitHub: (overwriteRemote?: boolean) => Promise<GitHubSyncUploadResult>
+  openGiteeTokenPage: () => Promise<void>
+  connectGiteeGist: (token: string) => Promise<GistSyncSettings>
+  refreshSyncGist: (provider: GistSyncProvider) => Promise<GistSyncSettings>
+  getGistSyncPassword: (provider: GistSyncProvider) => string | null
+  generateGistSyncPassword: () => string
+  saveGistSyncPassword: (provider: GistSyncProvider, password: string) => Promise<GistSyncSettings>
+  disconnectSyncGist: (provider: GistSyncProvider) => GistSyncSettings
+  uploadUserDataToGist: (
+    provider: GistSyncProvider,
+    expectedRemoteVersion: string | null
+  ) => Promise<GistSyncUploadResult>
   importMobileTrades: () => Promise<MobileTradeImportResult>
-  downloadUserDataFromGitHub: () => Promise<{
+  downloadUserDataFromGist: (provider: GistSyncProvider) => Promise<{
     importId: string
     state: AppState
     summary: UserDataBackupSummary
-    githubGistVersion: string
+    gistSource: GistSyncBackupSource
   }>
-  applyGitHubGistRestore: (importId: string, version: string) => Promise<void>
+  applyGistRestore: (importId: string, source: GistSyncBackupSource) => Promise<void>
   clearInactiveFiveLevelAlerts: () => boolean
   sendToWindows: (channel: string, payload: unknown) => void
   syncWindowSurfaces: () => void
@@ -312,17 +319,19 @@ const CHANNELS = [
   'config:export',
   'config:import',
   'config:import:apply',
-  'github-sync:settings:get',
-  'github-sync:login:start',
-  'github-sync:login:complete',
-  'github-sync:gist:refresh',
-  'github-sync:password:get',
-  'github-sync:password:generate',
-  'github-sync:password:save',
-  'github-sync:disconnect',
-  'github-sync:upload',
-  'github-sync:download',
-  'github-sync:gist:restore-apply',
+  'gist-sync:settings:get',
+  'gist-sync:github:login:start',
+  'gist-sync:github:login:complete',
+  'gist-sync:gitee:token:open',
+  'gist-sync:gitee:connect',
+  'gist-sync:refresh',
+  'gist-sync:password:get',
+  'gist-sync:password:generate',
+  'gist-sync:password:save',
+  'gist-sync:disconnect',
+  'gist-sync:upload',
+  'gist-sync:download',
+  'gist-sync:restore-apply',
   'app:hide',
   'app:quit'
 ] as const
@@ -662,36 +671,51 @@ export function registerIpcHandlers(dependencies: IpcHandlerDependencies): () =>
     dependencies.applyUserDataBackup(importId)
     setTimeout(dependencies.restart, 300)
   })
-  handle('github-sync:settings:get', () => dependencies.getGitHubSyncSettings())
-  handle('github-sync:login:start', () => dependencies.startGitHubLogin())
-  handle('github-sync:login:complete', (_event, loginId: string) =>
+  handle('gist-sync:settings:get', (_event, provider: GistSyncProvider) =>
+    dependencies.getGistSyncSettings(provider)
+  )
+  handle('gist-sync:github:login:start', () => dependencies.startGitHubLogin())
+  handle('gist-sync:github:login:complete', (_event, loginId: string) =>
     dependencies.completeGitHubLogin(loginId)
   )
-  handle('github-sync:gist:refresh', () => dependencies.refreshGitHubGist())
-  handle('github-sync:password:get', () => dependencies.getGitHubSyncPassword())
-  handle('github-sync:password:generate', () => dependencies.generateGitHubSyncPassword())
-  handle('github-sync:password:save', (_event, password: string) =>
-    dependencies.saveGitHubSyncPassword(password)
+  handle('gist-sync:gitee:token:open', () => dependencies.openGiteeTokenPage())
+  handle('gist-sync:gitee:connect', (_event, token: string) => dependencies.connectGiteeGist(token))
+  handle('gist-sync:refresh', (_event, provider: GistSyncProvider) =>
+    dependencies.refreshSyncGist(provider)
   )
-  handle('github-sync:disconnect', () => dependencies.disconnectGitHub())
-  handle('github-sync:upload', (_event, overwriteRemote?: boolean) =>
-    dependencies.uploadUserDataToGitHub(overwriteRemote)
+  handle('gist-sync:password:get', (_event, provider: GistSyncProvider) =>
+    dependencies.getGistSyncPassword(provider)
   )
-  handle('github-sync:import-mobile-trades', () => dependencies.importMobileTrades())
-  handle('github-sync:download', async () => {
-    const prepared = await dependencies.downloadUserDataFromGitHub()
+  handle('gist-sync:password:generate', () => dependencies.generateGistSyncPassword())
+  handle('gist-sync:password:save', (_event, provider: GistSyncProvider, password: string) =>
+    dependencies.saveGistSyncPassword(provider, password)
+  )
+  handle('gist-sync:disconnect', (_event, provider: GistSyncProvider) =>
+    dependencies.disconnectSyncGist(provider)
+  )
+  handle(
+    'gist-sync:upload',
+    (_event, provider: GistSyncProvider, expectedRemoteVersion: string | null) =>
+      dependencies.uploadUserDataToGist(provider, expectedRemoteVersion)
+  )
+  handle('gist-sync:github:import-mobile-trades', () => dependencies.importMobileTrades())
+  handle('gist-sync:download', async (_event, provider: GistSyncProvider) => {
+    const prepared = await dependencies.downloadUserDataFromGist(provider)
     return {
       canceled: false,
       state: prepared.state,
       importId: prepared.importId,
       backupSummary: prepared.summary,
-      githubGistVersion: prepared.githubGistVersion
+      gistSource: prepared.gistSource
     }
   })
-  handle('github-sync:gist:restore-apply', async (_event, importId: string, version: string) => {
-    await dependencies.applyGitHubGistRestore(importId, version)
-    setTimeout(dependencies.restart, 300)
-  })
+  handle(
+    'gist-sync:restore-apply',
+    async (_event, importId: string, source: GistSyncBackupSource) => {
+      await dependencies.applyGistRestore(importId, source)
+      setTimeout(dependencies.restart, 300)
+    }
+  )
   handle('app:hide', () => dependencies.hideMainWindow())
   handle('app:quit', () => dependencies.quit())
 

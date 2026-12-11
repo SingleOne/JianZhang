@@ -5,7 +5,7 @@ import {
   getStockAccountBook,
   resolveAccountSelection
 } from '../../src/shared/stock-accounts'
-import { app, clipboard, dialog, Notification } from 'electron'
+import { app, clipboard, dialog, Notification, shell } from 'electron'
 import { join } from 'node:path'
 import { projectMobileResearch } from './mobile-research-backup'
 import {
@@ -14,6 +14,7 @@ import {
   DEFAULT_WATCHLIST_COLUMN_ORDER,
   WATCHLIST_COLUMN_ORDER_VERSION,
   type AppState,
+  type GistSyncProvider,
   type KlineAdjustment,
   type KlinePeriod,
   type StockQuote,
@@ -66,7 +67,7 @@ import { FundsFlowHub } from './funds-flow-hub'
 import { FundamentalDataService } from './fundamental-data-service'
 import { GlobalFundamentalService } from './global-fundamental-service'
 import { prepareGitHubGistBackup, type PreparedGitHubGistBackup } from './github-gist-crypto'
-import { GitHubSyncService } from './github-sync-service'
+import { GistSyncService } from './gist-sync-service'
 import { HistoricalKlineCache } from './historical-kline-cache'
 import { registerIpcHandlers } from './ipc-handlers'
 import { KlineHub } from './kline-hub'
@@ -177,7 +178,6 @@ let valuationHistoryService: ValuationHistoryService | null = null
 let shareholderService: ShareholderService | null = null
 let dailyMarketScanService: DailyMarketScanService | null = null
 let userDataBackupService: UserDataBackupService | null = null
-let githubSyncService: GitHubSyncService | null = null
 let aiSecrets: AiSecrets | null = null
 let completionNotificationStore: CompletionNotificationStore | null = null
 let marketRequestLogger: MarketRequestLogger | null = null
@@ -745,15 +745,21 @@ if (!hasSingleInstanceLock) {
       }
       return { backup: preparedGistBackup, apiKeyCount: Object.keys(document.aiApiKeys).length }
     }
-    githubSyncService = new GitHubSyncService(
-      app.getPath('userData'),
-      __JIANZHANG_GITHUB_OAUTH_CLIENT_ID__,
-      () => userDataBackupService!.getLocalDataUpdatedAt(stateStore!.getCommittedAt()),
-      () => {
-        const { backup } = prepareLocalGistBackup()
-        return { ...backup.archive, sizeBytes: backup.sizeBytes }
-      }
-    )
+    const createGistSyncService = (provider: GistSyncProvider) =>
+      new GistSyncService(
+        app.getPath('userData'),
+        provider === 'github' ? __JIANZHANG_GITHUB_OAUTH_CLIENT_ID__ : '',
+        () => userDataBackupService!.getLocalDataUpdatedAt(stateStore!.getCommittedAt()),
+        () => {
+          const { backup } = prepareLocalGistBackup()
+          return { ...backup.archive, sizeBytes: backup.sizeBytes }
+        },
+        provider
+      )
+    const gistSync = {
+      github: createGistSyncService('github'),
+      gitee: createGistSyncService('gitee')
+    }
 
     const marketCacheDirectory = join(app.getPath('userData'), 'market-cache')
     const quoteSnapshotCache = new QuoteSnapshotCache(app.getPath('userData'))
@@ -1055,35 +1061,42 @@ if (!hasSingleInstanceLock) {
         ),
       prepareUserDataBackup: (value) => userDataBackupService!.prepare(value),
       applyUserDataBackup: (importId) => applyPreparedUserDataBackup(importId),
-      getGitHubSyncSettings: () => githubSyncService!.getSettings(),
-      startGitHubLogin: () => githubSyncService!.startLogin(),
-      completeGitHubLogin: (loginId) => githubSyncService!.completeLogin(loginId),
-      refreshGitHubGist: () => githubSyncService!.refreshGist(),
-      getGitHubSyncPassword: () => githubSyncService!.getSyncPassword(),
-      generateGitHubSyncPassword: () => githubSyncService!.generateSyncPassword(),
-      saveGitHubSyncPassword: (password) => githubSyncService!.saveSyncPassword(password),
-      disconnectGitHub: () => githubSyncService!.disconnect(),
-      uploadUserDataToGitHub: async (overwriteRemote) => {
-        const [scan, fundamental, dividend] = await Promise.all([
-          dailyMarketScanService!.getSavedResult(),
-          fundamentalDataService!.getSnapshot(),
-          dividendFinancingService!.getSnapshot()
-        ])
-        const research = projectMobileResearch(
-          stateStore!.exportCommittedState(),
-          {
-            scan, fundamental, dividend,
-            reports: (quoteId) => companyReportService!.getCached(quoteId),
-            actions: (quoteId) => corporateActionService!.getCached(quoteId)
-          },
-          userDataBackupService!.getMobileResearch()
-        )
-        userDataBackupService!.saveMobileResearch(research)
+      getGistSyncSettings: (provider) => gistSync[provider].getSettings(),
+      startGitHubLogin: () => gistSync.github.startLogin(),
+      completeGitHubLogin: (loginId) => gistSync.github.completeLogin(loginId),
+      openGiteeTokenPage: () =>
+        shell.openExternal('https://gitee.com/profile/personal_access_tokens'),
+      connectGiteeGist: (token) => gistSync.gitee.connectWithToken(token),
+      refreshSyncGist: (provider) => gistSync[provider].refreshGist(),
+      getGistSyncPassword: (provider) => gistSync[provider].getSyncPassword(),
+      generateGistSyncPassword: () => gistSync.github.generateSyncPassword(),
+      saveGistSyncPassword: (provider, password) => gistSync[provider].saveSyncPassword(password),
+      disconnectSyncGist: (provider) => gistSync[provider].disconnect(),
+      uploadUserDataToGist: async (provider, expectedRemoteVersion) => {
+        if (provider === 'github') {
+          const [scan, fundamental, dividend] = await Promise.all([
+            dailyMarketScanService!.getSavedResult(),
+            fundamentalDataService!.getSnapshot(),
+            dividendFinancingService!.getSnapshot()
+          ])
+          const research = projectMobileResearch(
+            stateStore!.exportCommittedState(),
+            {
+              scan,
+              fundamental,
+              dividend,
+              reports: (quoteId) => companyReportService!.getCached(quoteId),
+              actions: (quoteId) => corporateActionService!.getCached(quoteId)
+            },
+            userDataBackupService!.getMobileResearch()
+          )
+          userDataBackupService!.saveMobileResearch(research)
+        }
         const { backup, apiKeyCount } = prepareLocalGistBackup()
-        return githubSyncService!.upload(backup, apiKeyCount, overwriteRemote)
+        return gistSync[provider].upload(backup, apiKeyCount, expectedRemoteVersion)
       },
       importMobileTrades: async () => {
-        const trades = await githubSyncService!.downloadMobileTrades()
+        const trades = await gistSync.github.downloadMobileTrades()
         const result = applyMobileTrades(state, trades)
         if (result.imported > 0) {
           state = stateStore!.normalize(result.state)
@@ -1097,17 +1110,21 @@ if (!hasSingleInstanceLock) {
           conflicts: result.conflicts
         }
       },
-      downloadUserDataFromGitHub: async () => {
-        const download = await githubSyncService!.download()
+      downloadUserDataFromGist: async (provider) => {
+        const download = await gistSync[provider].download()
         return {
-          ...userDataBackupService!.prepare(JSON.parse(download.content), download.version),
-          githubGistVersion: download.version
+          ...userDataBackupService!.prepare(
+            JSON.parse(download.content),
+            `${provider}:${download.version}`
+          ),
+          gistSource: { provider, version: download.version }
         }
       },
-      applyGitHubGistRestore: async (importId, version) => {
-        await githubSyncService!.assertRestoreVersion(version)
-        applyPreparedUserDataBackup(importId, version, () => {
-          githubSyncService!.commitRestore(version)
+      applyGistRestore: async (importId, { provider, version }) => {
+        const service = gistSync[provider]
+        await service.assertRestoreVersion(version)
+        applyPreparedUserDataBackup(importId, `${provider}:${version}`, () => {
+          service.commitRestore(version)
         })
       },
       clearInactiveFiveLevelAlerts: () => quoteRuntime!.clearInactiveFiveLevelAlerts(),

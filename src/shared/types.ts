@@ -2936,8 +2936,12 @@ export interface UserDataBackupSummary {
   apiKeyCount: number
 }
 
-export interface GitHubSyncSettings {
-  oauthAvailable: boolean
+export const GIST_SYNC_PROVIDERS = ['github', 'gitee'] as const
+export type GistSyncProvider = (typeof GIST_SYNC_PROVIDERS)[number]
+export const GIST_SYNC_LABELS: Record<GistSyncProvider, string> = { github: 'GitHub', gitee: 'Gitee' }
+
+export interface GistSyncSettings {
+  connectionAvailable: boolean
   connected: boolean
   hasStoredPassword: boolean
   syncPasswordReady: boolean
@@ -2965,10 +2969,10 @@ export interface GitHubDeviceAuthorization {
 }
 
 export interface GitHubLoginResult {
-  settings: GitHubSyncSettings
+  settings: GistSyncSettings
 }
 
-export interface GitHubSyncUploadResult {
+export interface GistSyncUploadResult {
   gistId: string
   gistUrl: string
   version: string
@@ -2977,11 +2981,16 @@ export interface GitHubSyncUploadResult {
   apiKeyCount: number
 }
 
+export interface GistSyncBackupSource {
+  provider: GistSyncProvider
+  version: string
+}
+
 export interface ConfigImportResult extends ConfigExportResult {
   state?: AppState
   importId?: string
   backupSummary?: UserDataBackupSummary
-  githubGistVersion?: string
+  gistSource?: GistSyncBackupSource
 }
 
 export type CacheCategoryId =
@@ -3176,18 +3185,23 @@ export interface StockDesktopApi {
     quoteId: string,
     categoryIds: import('./stock-cache').StockCacheCategoryId[]
   ) => Promise<import('./stock-cache').StockCacheClearResult>
-  getGitHubSyncSettings: () => Promise<GitHubSyncSettings>
+  getGistSyncSettings: (provider: GistSyncProvider) => Promise<GistSyncSettings>
   startGitHubLogin: () => Promise<GitHubDeviceAuthorization>
   completeGitHubLogin: (loginId: string) => Promise<GitHubLoginResult>
-  refreshGitHubGist: () => Promise<GitHubSyncSettings>
-  getGitHubSyncPassword: () => Promise<string | null>
-  generateGitHubSyncPassword: () => Promise<string>
-  saveGitHubSyncPassword: (password: string) => Promise<GitHubSyncSettings>
-  disconnectGitHub: () => Promise<GitHubSyncSettings>
-  uploadUserDataToGitHub: (overwriteRemote?: boolean) => Promise<GitHubSyncUploadResult>
+  openGiteeTokenPage: () => Promise<void>
+  connectGiteeGist: (token: string) => Promise<GistSyncSettings>
+  refreshSyncGist: (provider: GistSyncProvider) => Promise<GistSyncSettings>
+  getGistSyncPassword: (provider: GistSyncProvider) => Promise<string | null>
+  generateGistSyncPassword: () => Promise<string>
+  saveGistSyncPassword: (provider: GistSyncProvider, password: string) => Promise<GistSyncSettings>
+  disconnectSyncGist: (provider: GistSyncProvider) => Promise<GistSyncSettings>
+  uploadUserDataToGist: (
+    provider: GistSyncProvider,
+    expectedRemoteVersion: string | null
+  ) => Promise<GistSyncUploadResult>
   importMobileTrades: () => Promise<MobileTradeImportResult>
-  downloadUserDataFromGitHub: () => Promise<ConfigImportResult>
-  applyGitHubGistRestore: (importId: string, version: string) => Promise<void>
+  downloadUserDataFromGist: (provider: GistSyncProvider) => Promise<ConfigImportResult>
+  applyGistRestore: (importId: string, source: GistSyncBackupSource) => Promise<void>
   hideWindow: () => Promise<void>
   quitApp: () => Promise<void>
   getStopLossSnapshots: () => Promise<StopLossSnapshot[]>

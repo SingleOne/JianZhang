@@ -84,7 +84,7 @@ function parseEnvelope(content: string): EncryptedGitHubGistBackup {
   try {
     value = JSON.parse(content)
   } catch {
-    throw new Error('GitHub Gist 中的用户数据不是有效的加密备份')
+    throw new Error('Gist 中的用户数据不是有效的加密备份')
   }
   const envelope = value as {
     format?: unknown
@@ -116,7 +116,7 @@ function parseEnvelope(content: string): EncryptedGitHubGistBackup {
     typeof envelope.cipher.authTag !== 'string' ||
     typeof envelope.ciphertext !== 'string'
   ) {
-    throw new Error('GitHub Gist 中的用户数据加密格式不受支持')
+    throw new Error('Gist 中的用户数据加密格式不受支持')
   }
   return envelope as EncryptedGitHubGistBackup
 }
@@ -198,6 +198,6 @@ export async function decryptGitHubGistBackup(content: string, password: string)
     ])
     return (envelope.schemaVersion === 1 ? plainContent : gunzipSync(plainContent)).toString('utf8')
   } catch {
-    throw new Error('同步密码不正确，无法解密 GitHub Gist 用户数据')
+    throw new Error('同步密码不正确，无法解密 Gist 用户数据')
   }
 }

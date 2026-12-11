@@ -1,8 +1,8 @@
 import { useEffect } from 'react'
 import { dataCenter } from '../api'
-import type { OptionalModulesState } from '../../shared/types'
+import type { GistSyncProvider, OptionalModulesState } from '../../shared/types'
 import { useDetailResource } from './detail-hooks'
-import { EMPTY_GITHUB_SETTINGS } from './runtime-resources'
+import { EMPTY_GIST_SYNC_SETTINGS } from './runtime-resources'
 
 const INITIAL_MODULES: OptionalModulesState = {
   marketInsight: {
@@ -27,11 +27,12 @@ export function useCacheSummary(enabled = true) {
   }, [enabled])
   return useDetailResource(dataCenter.runtime.cache, enabled).data ?? null
 }
-export function useGitHubSyncSettings(enabled = true) {
+export function useGistSyncSettings(provider: GistSyncProvider, enabled = true) {
+  const resource = dataCenter.runtime.gist(provider)
   useEffect(() => {
-    if (enabled) void dataCenter.runtime.github.request(true).catch(() => undefined)
-  }, [enabled])
-  return useDetailResource(dataCenter.runtime.github, enabled).data ?? EMPTY_GITHUB_SETTINGS
+    if (enabled) void resource.request(true).catch(() => undefined)
+  }, [enabled, resource])
+  return useDetailResource(resource, enabled).data ?? EMPTY_GIST_SYNC_SETTINGS
 }
 export function useCompletionNotifications() {
   useEffect(() => dataCenter.completionNotifications.retain(), [])

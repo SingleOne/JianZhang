@@ -23,7 +23,7 @@ vi.mock('electron', () => ({
   }
 }))
 
-import { GitHubSyncService } from './github-sync-service'
+import { GistSyncService } from './gist-sync-service'
 
 interface FakeGist {
   id: string
@@ -47,7 +47,7 @@ function response(value: unknown, status = 200): Response {
 }
 
 function temporaryDirectory(): string {
-  const directory = mkdtempSync(join(tmpdir(), 'jianzhang-github-sync-'))
+  const directory = mkdtempSync(join(tmpdir(), 'jianzhang-gist-sync-'))
   directories.push(directory)
   return directory
 }
@@ -107,7 +107,11 @@ function installGitHubApi() {
       const body = JSON.parse(String(init?.body)) as {
         files: Record<string, { content: string }>
       }
-      return response(updateGist(body.files['jianzhang-user-data.json'].content))
+      const updated = updateGist(body.files['jianzhang-user-data.json'].content)
+      for (const [name, file] of Object.entries(body.files)) {
+        updated.files[name] = { ...file, truncated: false }
+      }
+      return response(updated)
     }
     if (url === 'https://api.github.com/gists/gist-1') {
       return gist ? response(gist) : response({ message: 'Not Found' }, 404)
@@ -118,7 +122,7 @@ function installGitHubApi() {
   return {
     fetchMock,
     getGist: () => gist,
-    replaceRemoteBackup: (content: string) => updateGist(content),
+    replaceRemoteBackup: updateGist,
     writeMobileJournal: (filename: string, content: string) => {
       if (!gist) throw new Error('Gist has not been created')
       const updated = updateGist(gist.files['jianzhang-user-data.json'].content)
@@ -127,14 +131,14 @@ function installGitHubApi() {
   }
 }
 
-async function completeAuthorization(service: GitHubSyncService) {
+async function completeAuthorization(service: GistSyncService) {
   const authorization = await service.startLogin()
   const completion = service.completeLogin(authorization.loginId)
   await vi.advanceTimersByTimeAsync(5_000)
   return completion
 }
 
-describe('GitHubSyncService Gist sync', () => {
+describe('GistSyncService', () => {
   beforeEach(() => {
     vi.useFakeTimers()
   })
@@ -157,7 +161,7 @@ describe('GitHubSyncService Gist sync', () => {
       aiApiKeys: { openai: 'secret-api-key' }
     })
     const prepared = prepareGitHubGistBackup(backup)
-    const service = new GitHubSyncService(directory, 'client-id', undefined, () => ({
+    const service = new GistSyncService(directory, 'client-id', undefined, () => ({
       ...prepared.archive,
       sizeBytes: prepared.sizeBytes
     }))
@@ -195,14 +199,14 @@ describe('GitHubSyncService Gist sync', () => {
 
   it('automatically finds the newest matching Gist and binds a password on another machine', async () => {
     installGitHubApi()
-    const first = new GitHubSyncService(temporaryDirectory(), 'client-id')
+    const first = new GistSyncService(temporaryDirectory(), 'client-id')
     await completeAuthorization(first)
     await first.refreshGist()
     await first.saveSyncPassword('shared-password')
     await first.upload('{"state":"from-first-machine"}', 0)
 
     const secondDirectory = temporaryDirectory()
-    const second = new GitHubSyncService(secondDirectory, 'client-id')
+    const second = new GistSyncService(secondDirectory, 'client-id')
     await completeAuthorization(second)
     const discovered = await second.refreshGist()
 
@@ -228,7 +232,7 @@ describe('GitHubSyncService Gist sync', () => {
 
   it('blocks an upload when another device has changed the backup file', async () => {
     const api = installGitHubApi()
-    const service = new GitHubSyncService(temporaryDirectory(), 'client-id')
+    const service = new GistSyncService(temporaryDirectory(), 'client-id')
     await completeAuthorization(service)
     await service.refreshGist()
     await service.saveSyncPassword('sync-password')
@@ -241,27 +245,28 @@ describe('GitHubSyncService Gist sync', () => {
     await expect(service.upload('{"version":2}', 0)).rejects.toThrow('远程备份已由其他设备更新')
   })
 
-  it('allows backup restore and upload when only a mobile journal changed', async () => {
+  it('allows backup restore and upload when only a mobile journal changes', async () => {
     const api = installGitHubApi()
-    const service = new GitHubSyncService(temporaryDirectory(), 'client-id')
+    const service = new GistSyncService(temporaryDirectory(), 'client-id')
     await completeAuthorization(service)
     await service.refreshGist()
     await service.saveSyncPassword('sync-password')
     await service.upload('{"version":1}', 0)
     const download = await service.download()
-
     const journal = 'jianzhang-mobile-trades-00000000-1111-2222-3333-000000000001.json'
+
     api.writeMobileJournal(journal, 'encrypted-journal')
+
     await service.assertRestoreVersion(download.version)
     service.commitRestore(download.version)
     expect(service.getSettings().requiresRemoteRestore).toBe(false)
-    await service.upload('{"version":2}', 0)
+    await service.upload('{"version":2}', 0, download.version)
     expect(api.getGist()?.files[journal].content).toBe('encrypted-journal')
   })
 
   it('downloads new watchlist additions before legacy mobile trades', async () => {
     const api = installGitHubApi()
-    const service = new GitHubSyncService(temporaryDirectory(), 'client-id')
+    const service = new GistSyncService(temporaryDirectory(), 'client-id')
     await completeAuthorization(service)
     await service.refreshGist()
     await service.saveSyncPassword('sync-password')
@@ -293,7 +298,10 @@ describe('GitHubSyncService Gist sync', () => {
     const gistId = 'gist-1'
     api.writeMobileJournal(
       'jianzhang-mobile-trades-00000000-1111-2222-3333-000000000001.json',
-      await encryptGitHubGistBackup(JSON.stringify({ version: 1, gistId, trades: [trade] }), 'sync-password')
+      await encryptGitHubGistBackup(
+        JSON.stringify({ version: 1, gistId, trades: [trade] }),
+        'sync-password'
+      )
     )
     api.writeMobileJournal(
       'jianzhang-mobile-trades-00000000-1111-2222-3333-000000000002.json',
@@ -308,7 +316,7 @@ describe('GitHubSyncService Gist sync', () => {
 
   it('rejects a restore when the backup file changes after download', async () => {
     const api = installGitHubApi()
-    const service = new GitHubSyncService(temporaryDirectory(), 'client-id')
+    const service = new GistSyncService(temporaryDirectory(), 'client-id')
     await completeAuthorization(service)
     await service.refreshGist()
     await service.saveSyncPassword('sync-password')
@@ -324,17 +332,20 @@ describe('GitHubSyncService Gist sync', () => {
 
   it('overwrites a changed remote Gist after the user confirms the warning', async () => {
     const api = installGitHubApi()
-    const service = new GitHubSyncService(temporaryDirectory(), 'client-id')
+    const service = new GistSyncService(temporaryDirectory(), 'client-id')
     await completeAuthorization(service)
     await service.refreshGist()
     await service.saveSyncPassword('sync-password')
     await service.upload('{"version":1}', 0)
+    const firstVersion = service.getSettings().remoteFileHash
 
     api.replaceRemoteBackup(
       await encryptGitHubGistBackup('{"from":"other-desktop"}', 'sync-password')
     )
 
-    const uploaded = await service.upload('{"version":2}', 0, true)
+    await expect(service.upload('{"version":2}', 0, firstVersion)).rejects.toThrow('请重新确认上传')
+    const confirmed = await service.refreshGist()
+    const uploaded = await service.upload('{"version":2}', 0, confirmed.remoteFileHash)
     const encrypted = api.getGist()?.files['jianzhang-user-data.json'].content ?? ''
     await expect(decryptGitHubGistBackup(encrypted, 'sync-password')).resolves.toBe('{"version":2}')
     expect(service.getSettings()).toMatchObject({
@@ -345,7 +356,7 @@ describe('GitHubSyncService Gist sync', () => {
 
   it('re-encrypts the current remote backup when the local password is changed', async () => {
     const api = installGitHubApi()
-    const service = new GitHubSyncService(temporaryDirectory(), 'client-id')
+    const service = new GistSyncService(temporaryDirectory(), 'client-id')
     await completeAuthorization(service)
     await service.refreshGist()
     await service.saveSyncPassword('old-password')
@@ -359,5 +370,80 @@ describe('GitHubSyncService Gist sync', () => {
       '同步密码不正确'
     )
     expect(service.getSyncPassword()).toBe('new-password')
+  })
+
+  it('keeps the Gitee connection and backup separate from GitHub without requiring Gist history', async () => {
+    const githubApi = installGitHubApi()
+    const directory = temporaryDirectory()
+    const github = new GistSyncService(directory, 'client-id')
+    const gitee = new GistSyncService(directory, '', undefined, undefined, 'gitee')
+    let gist: Omit<FakeGist, 'history'> | undefined
+    let githubReachable = true
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (url.hostname !== 'gitee.com') {
+        if (!githubReachable) throw new Error('GitHub unreachable')
+        return githubApi.fetchMock(input, init)
+      }
+      const method = init?.method ?? 'GET'
+      if (method === 'GET' && url.searchParams.get('access_token') !== 'gitee-token') {
+        return response({}, 401)
+      }
+      if (url.pathname === '/api/v5/user') return response({ login: 'gitee-user' })
+      if (url.pathname === '/api/v5/gists' && method === 'GET') return response(gist ? [gist] : [])
+      if (url.pathname === '/api/v5/gists/gist-1' && method === 'GET') return response(gist)
+      if (method === 'POST' || method === 'PATCH') {
+        const {
+          files,
+          description,
+          access_token: token,
+          public: isPublic
+        } = JSON.parse(String(init?.body)) as {
+          files: FakeGist['files']
+          description: string
+          access_token: string
+          public?: boolean
+        }
+        expect(token).toBe('gitee-token')
+        if (method === 'POST') expect(isPublic).toBe(false)
+        gist = {
+          id: 'gist-1',
+          html_url: 'https://gitee.com/gitee-user/codes/gist-1',
+          public: false,
+          description,
+          updated_at: '2026-08-18T01:00:00.000Z',
+          files
+        }
+        return response(gist)
+      }
+      throw new Error(`Unexpected Gitee request: ${method} ${url.pathname}`)
+    })
+
+    await completeAuthorization(github)
+    await github.saveSyncPassword('github-password')
+    const githubBackup = await github.upload('{"source":"github"}', 0, null)
+    githubReachable = false
+
+    await expect(gitee.connectWithToken('invalid')).rejects.toThrow('私人令牌')
+    expect(gitee.getSettings().connected).toBe(false)
+    await gitee.connectWithToken('gitee-token')
+    await gitee.saveSyncPassword('gitee-password')
+    const original = await gitee.upload('{"source":"gitee"}', 0, null)
+    const overwritten = await gitee.upload('{"source":"gitee-updated"}', 0, original.version)
+    expect(overwritten.version).not.toBe(original.version)
+    const download = await gitee.download()
+    expect(download).toEqual({
+      content: '{"source":"gitee-updated"}',
+      version: overwritten.version
+    })
+    await gitee.assertRestoreVersion(download.version)
+    gitee.commitRestore(download.version)
+    gitee.disconnect()
+    expect(github.getSettings()).toMatchObject({
+      connected: true,
+      remoteVersion: githubBackup.version
+    })
+    expect(github.getSyncPassword()).toBe('github-password')
+    expect(gitee.getSettings().connected).toBe(false)
   })
 })

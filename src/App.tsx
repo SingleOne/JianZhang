@@ -41,7 +41,7 @@ import {
   QuoteUpdateStatus
 } from './components/MarketSummary'
 import { useConfirmDialog } from './components/ConfirmDialog'
-import type { GitHubSyncUploadPhase } from './components/SettingsMenu'
+import { useGistSync } from './hooks/useGistSync'
 import { SearchBar } from './components/SearchBar'
 import { StartupOverlay } from './components/StartupOverlay'
 import { useInitialRenderReady } from './hooks/useInitialRenderReady'
@@ -69,7 +69,7 @@ import {
   startStockTracking,
   stopStockTracking
 } from './lib/stock-tracking'
-import { getDailyScanWatchlistGroup, getTrackingWatchlistGroup } from './shared/types'
+import { GIST_SYNC_LABELS, getDailyScanWatchlistGroup, getTrackingWatchlistGroup } from './shared/types'
 import packageInfo from '../package.json'
 import type {
   AppSettings,
@@ -80,7 +80,6 @@ import type {
   DailyKlineIndicator,
   DividendFinancingRankingItem,
   DailyMarketScanRow,
-  GitHubDeviceAuthorization,
   PortfolioPerformanceCache,
   PortfolioPerformanceAdjustments,
   SearchResult,
@@ -212,16 +211,7 @@ export default function App() {
   }, [])
   const [configBusy, setConfigBusy] = useState(false)
   const [cacheBusy, setCacheBusy] = useState(false)
-  const [githubSyncBusy, setGitHubSyncBusy] = useState(false)
-  const [githubSyncUploadPhase, setGitHubSyncUploadPhase] = useState<GitHubSyncUploadPhase>('idle')
-  const [githubUploadNotice, setGitHubUploadNotice] = useState('')
-  const [githubSyncDownloading, setGitHubSyncDownloading] = useState(false)
-  const [githubSyncPassword, setGitHubSyncPassword] = useState<string | null>(null)
-  const [githubGistLoading, setGitHubGistLoading] = useState(false)
-  const [githubSyncPasswordSaving, setGitHubSyncPasswordSaving] = useState(false)
-  const [githubSyncError, setGitHubSyncError] = useState('')
-  const [githubDeviceAuthorization, setGitHubDeviceAuthorization] =
-    useState<GitHubDeviceAuthorization | null>(null)
+  const [gistUploadNotice, setGistUploadNotice] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loadedDialogs, setLoadedDialogs] = useState<Set<DeferredDialogId>>(() => new Set())
@@ -310,35 +300,6 @@ export default function App() {
     })
   }, [])
 
-  const refreshGitHubGist = useCallback(
-    async (announce = true) => {
-      setGitHubGistLoading(true)
-      setGitHubSyncError('')
-      try {
-        const [settings, password] = await Promise.all([
-          stockApi.refreshGitHubGist(),
-          stockApi.getGitHubSyncPassword()
-        ])
-        setGitHubSyncPassword(password)
-        if (announce) {
-          reportSuccess(
-            settings.gistId
-              ? '已找到见涨用户数据 Gist'
-              : 'GitHub 已连接，首次上传时会自动创建加密 Gist'
-          )
-        }
-      } catch (reason) {
-        const message = reason instanceof Error ? reason.message : '无法读取 GitHub Gist'
-        await stockApi.getGitHubSyncSettings()
-        setGitHubSyncError(message)
-        if (announce) reportError(`GitHub 已连接，但${message}`)
-      } finally {
-        setGitHubGistLoading(false)
-      }
-    },
-    [reportError, reportSuccess]
-  )
-
   useEffect(() => {
     getInitialBootstrap()
       .then((bootstrap) => {
@@ -355,22 +316,13 @@ export default function App() {
       )
       .finally(() => setInitializing(false))
 
-    Promise.all([stockApi.getGitHubSyncSettings(), stockApi.getGitHubSyncPassword()])
-      .then(([settings, password]) => {
-        setGitHubSyncPassword(password)
-        if (settings.connected) {
-          void refreshGitHubGist(false)
-        }
-      })
-      .catch(() => undefined)
-
     const unsubscribeSelection = stockApi.onSelectStock(handleStockSelection)
     const unsubscribeError = stockApi.onDataError(reportError)
     return () => {
       unsubscribeSelection()
       unsubscribeError()
     }
-  }, [handleStockSelection, refreshGitHubGist, reportError])
+  }, [handleStockSelection, reportError])
 
   useEffect(() => {
     if (!error) return
@@ -1201,18 +1153,23 @@ export default function App() {
           ? `同时会恢复 ${backupSummary.apiKeyCount} 个 AI API Key。`
           : '备份中没有 AI API Key，当前已配置的 API Key 将被清除。'
         : ''
-      const { importId, githubGistVersion } = result
+      const { importId, gistSource } = result
+      const sourceLabel = gistSource ? `${GIST_SYNC_LABELS[gistSource.provider]} Gist` : ''
       const confirmed = await confirm({
-        title: result.importId ? '导入用户数据并重启' : '导入并覆盖当前配置',
-        message: result.importId
+        title: gistSource
+          ? `从 ${sourceLabel} 恢复用户数据并重启`
+          : importId
+            ? '导入用户数据并重启'
+            : '导入并覆盖当前配置',
+        message: importId
           ? `导入后将用备份中的 ${result.state.watchlist.length} 只股票、全部设置及 ${backupSummary?.fileCount ?? 0} 个持久化数据文件覆盖当前用户数据。${apiKeyMessage}应用将自动重启。`
           : `导入后将用文件中的 ${result.state.watchlist.length} 只股票和全部设置覆盖当前配置。`,
-        confirmLabel: result.importId ? '导入并重启' : '继续导入',
-        loadingLabel: githubGistVersion ? '恢复中…' : '导入中…',
+        confirmLabel: gistSource ? '恢复并重启' : importId ? '导入并重启' : '继续导入',
+        loadingLabel: gistSource ? '恢复中…' : '导入中…',
         onConfirm: importId
           ? () =>
-              githubGistVersion
-                ? stockApi.applyGitHubGistRestore(importId, githubGistVersion)
+              gistSource
+                ? stockApi.applyGistRestore(importId, gistSource)
                 : stockApi.applyConfigImport(importId)
           : undefined,
         tone
@@ -1220,7 +1177,11 @@ export default function App() {
       if (!confirmed) return false
 
       if (result.importId) {
-        reportSuccess('用户数据导入完成，应用正在重启')
+        reportSuccess(
+          gistSource
+            ? `已从 ${sourceLabel} 恢复用户数据，应用正在重启`
+            : '用户数据导入完成，应用正在重启'
+        )
       } else {
         const saved = await persist((current) => ({ ...result.state!, revision: current.revision }))
         if (!saved) return false
@@ -1243,172 +1204,12 @@ export default function App() {
     }
   }, [applyImportedData, reportError])
 
-  const connectGitHub = useCallback(async () => {
-    setGitHubSyncBusy(true)
-    setGitHubSyncError('')
-    try {
-      const authorization = await stockApi.startGitHubLogin()
-      setGitHubDeviceAuthorization(authorization)
-      reportSuccess(`GitHub 授权网页已打开，验证码 ${authorization.userCode} 已复制`)
-      await stockApi.completeGitHubLogin(authorization.loginId)
-      setGitHubDeviceAuthorization(null)
-      reportSuccess('GitHub Gist 授权已保存，正在自动查找用户数据 Gist')
-      await refreshGitHubGist()
-    } catch (reason) {
-      setGitHubDeviceAuthorization(null)
-      const message = reason instanceof Error ? reason.message : 'GitHub 网页授权失败'
-      setGitHubSyncError(message)
-      reportError(message)
-    } finally {
-      setGitHubSyncBusy(false)
-    }
-  }, [refreshGitHubGist, reportError, reportSuccess])
-
-  const disconnectGitHub = useCallback(async () => {
-    setGitHubSyncBusy(true)
-    try {
-      await stockApi.disconnectGitHub()
-      setGitHubSyncError('')
-      setGitHubDeviceAuthorization(null)
-      reportSuccess('已断开 GitHub 连接')
-    } catch (reason) {
-      const message = reason instanceof Error ? reason.message : '断开 GitHub 失败'
-      setGitHubSyncError(message)
-      reportError(message)
-    } finally {
-      setGitHubSyncBusy(false)
-    }
-  }, [reportError, reportSuccess])
-
-  const generateGitHubSyncPassword = useCallback(async () => {
-    try {
-      return await stockApi.generateGitHubSyncPassword()
-    } catch (reason) {
-      reportError(reason instanceof Error ? reason.message : '安全密钥生成失败')
-      return ''
-    }
-  }, [reportError])
-
-  const saveGitHubSyncPassword = useCallback(
-    async (password: string): Promise<boolean> => {
-      setGitHubSyncBusy(true)
-      setGitHubSyncPasswordSaving(true)
-      try {
-        await stockApi.saveGitHubSyncPassword(password)
-        setGitHubSyncPassword(password.trim())
-        setGitHubSyncError('')
-        reportSuccess('GitHub Gist 同步密码已保存到本机')
-        return true
-      } catch (reason) {
-        const message = reason instanceof Error ? reason.message : '同步密码保存失败'
-        setGitHubSyncError(message)
-        reportError(message)
-        return false
-      } finally {
-        setGitHubSyncPasswordSaving(false)
-        setGitHubSyncBusy(false)
-      }
-    },
-    [reportError, reportSuccess]
-  )
-
-  const refreshGitHubSyncSettings = useCallback(async () => {
-    try {
-      await stockApi.getGitHubSyncSettings()
-    } catch (reason) {
-      reportError(reason instanceof Error ? reason.message : '无法读取本地档案信息')
-    }
-  }, [reportError])
-
-  const uploadUserDataToGitHub = useCallback(async () => {
-    setGitHubSyncBusy(true)
-    setGitHubSyncUploadPhase('checking')
-    setGitHubSyncError('')
-    setError('')
-    setNotice('')
-    setGitHubUploadNotice('')
-    try {
-      if (!dataCenter.runtime.github.getSnapshot().data?.syncPasswordReady)
-        throw new Error('请先设置并保存 Gist 同步密码')
-      const latestSettings = await stockApi.refreshGitHubGist()
-      const localUpdatedAt = latestSettings.localDataUpdatedAt
-        ? Date.parse(latestSettings.localDataUpdatedAt)
-        : Number.NaN
-      const remoteUpdatedAt = latestSettings.remoteDataUpdatedAt
-        ? Date.parse(latestSettings.remoteDataUpdatedAt)
-        : Number.NaN
-      const versionWarning = latestSettings.requiresRemoteRestore
-        ? Number.isFinite(localUpdatedAt) && Number.isFinite(remoteUpdatedAt)
-          ? localUpdatedAt < remoteUpdatedAt
-            ? '本机数据更新时间早于远程备份，远程可能包含其他设备的新数据。'
-            : localUpdatedAt > remoteUpdatedAt
-              ? '本机数据更新时间晚于远程备份，但远程版本与本机上次同步记录不一致。'
-              : '本机与远程显示相同的更新时间，但远程版本已经变化。'
-          : '远程备份版本与本机上次同步记录不一致。'
-        : ''
-      setGitHubSyncUploadPhase('confirming')
-      await confirm({
-        title: '上传用户数据到 GitHub Gist',
-        message: latestSettings.gistId
-          ? `${versionWarning}将使用本机同步密码加密全部用户数据并覆盖当前 Secret Gist，包括已配置的 AI API Key。`
-          : '将使用本机同步密码加密全部用户数据，并自动创建一个 Secret Gist，包括已配置的 AI API Key。',
-        confirmLabel: latestSettings.requiresRemoteRestore ? '仍然上传并覆盖' : '确认上传',
-        loadingLabel: '上传中…',
-        onConfirm: async () => {
-          setGitHubSyncUploadPhase('uploading')
-          const result = await stockApi.uploadUserDataToGitHub(latestSettings.requiresRemoteRestore)
-          setGitHubUploadNotice(
-            `用户数据已加密上传到 GitHub Gist，版本 ${result.version.slice(0, 7)}`
-          )
-        },
-        tone: 'default'
-      })
-    } catch (reason) {
-      const message = reason instanceof Error ? reason.message : 'GitHub 上传失败'
-      setGitHubSyncError(message)
-      reportError(message)
-    } finally {
-      setGitHubSyncUploadPhase('idle')
-      setGitHubSyncBusy(false)
-    }
-  }, [confirm, reportError])
-
-  const importMobileTrades = useCallback(async () => {
-    setGitHubSyncBusy(true)
-    setGitHubSyncError('')
-    setGitHubUploadNotice('')
-    try {
-      const result = await stockApi.importMobileTrades()
-      setGitHubUploadNotice(
-        result.imported > 0
-          ? `已导入 ${result.imported} 项手机变更。上传桌面备份后，手机会确认同步。`
-          : '暂无可导入的手机变更。'
-      )
-      if (result.conflicts.length > 0) {
-        setGitHubSyncError(
-          result.conflicts.map(({ quoteId, reason }) => `${quoteId} ${reason}`).join('。')
-        )
-      }
-    } catch (reason) {
-      setGitHubSyncError(reason instanceof Error ? reason.message : '导入手机变更失败')
-    } finally {
-      setGitHubSyncBusy(false)
-    }
-  }, [])
-
-  const downloadUserDataFromGitHub = useCallback(async () => {
-    setGitHubSyncBusy(true)
-    setGitHubSyncDownloading(true)
-    try {
-      const result = await stockApi.downloadUserDataFromGitHub()
-      await applyImportedData(result, 'default')
-    } catch (reason) {
-      reportError(reason instanceof Error ? reason.message : 'GitHub 下载失败')
-    } finally {
-      setGitHubSyncDownloading(false)
-      setGitHubSyncBusy(false)
-    }
-  }, [applyImportedData, reportError])
+  const gistSync = useGistSync({
+    restoreBackup: applyImportedData,
+    reportError,
+    reportSuccess,
+    showUploadNotice: setGistUploadNotice
+  })
 
   const refreshNow = async () => {
     setRefreshing(true)
@@ -1548,22 +1349,7 @@ export default function App() {
                   onImportConfig={importConfig}
                   onExportConfig={exportConfig}
                   configBusy={configBusy}
-                  githubSyncPassword={githubSyncPassword}
-                  githubGistLoading={githubGistLoading}
-                  githubSyncPasswordSaving={githubSyncPasswordSaving}
-                  githubSyncError={githubSyncError}
-                  githubDeviceAuthorization={githubDeviceAuthorization}
-                  githubSyncBusy={githubSyncBusy}
-                  githubSyncUploadPhase={githubSyncUploadPhase}
-                  githubSyncDownloading={githubSyncDownloading}
-                  onConnectGitHub={connectGitHub}
-                  onDisconnectGitHub={disconnectGitHub}
-                  onGenerateGitHubSyncPassword={generateGitHubSyncPassword}
-                  onSaveGitHubSyncPassword={saveGitHubSyncPassword}
-                  onUploadUserDataToGitHub={uploadUserDataToGitHub}
-                  onDownloadUserDataFromGitHub={downloadUserDataFromGitHub}
-                  onImportMobileTrades={importMobileTrades}
-                  onRefreshGitHubSyncSettings={refreshGitHubSyncSettings}
+                  gistSync={gistSync}
                   onRefreshTradingCalendar={refreshTradingCalendar}
                   calendarRefreshing={calendarRefreshing}
                   onRefreshExchangeRates={refreshExchangeRates}
@@ -1693,18 +1479,18 @@ export default function App() {
           <span>
             <QuoteUpdateStatus error={error} />
           </span>
-          {githubUploadNotice ? (
+          {gistUploadNotice ? (
             <>
               <span className="status-separator" />
               <AppButton
                 variant="plain"
                 className="status-completion-notification"
-                onClick={() => setGitHubUploadNotice('')}
-                title={`${githubUploadNotice}，点击清除`}
-                aria-label={`${githubUploadNotice}，点击清除`}
+                onClick={() => setGistUploadNotice('')}
+                title={`${gistUploadNotice}，点击清除`}
+                aria-label={`${gistUploadNotice}，点击清除`}
               >
                 <CircleCheck size={14} />
-                <span>{githubUploadNotice}</span>
+                <span>{gistUploadNotice}</span>
               </AppButton>
             </>
           ) : null}

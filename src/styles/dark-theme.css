@@ -2862,94 +2862,93 @@
 :root[data-theme='dark'] .config-management-actions button:disabled {
   color: var(--muted);
 }
-:root[data-theme='dark'] .github-sync-heading {
+:root[data-theme='dark'] .gist-sync-heading {
   color: var(--muted);
 }
-:root[data-theme='dark'] .github-sync-title svg {
-  color: var(--text);
-}
-:root[data-theme='dark'] .github-connection-summary button {
+:root[data-theme='dark'] .gist-account-row button {
   color: #5b8cff;
 }
-:root[data-theme='dark'] .github-connection-summary button:hover:not(:disabled) {
-  color: #ff6b75;
-}
-:root[data-theme='dark'] .github-connection-summary button:disabled {
+:root[data-theme='dark'] .gist-account-row button:disabled {
   color: var(--muted);
 }
-:root[data-theme='dark'] .github-connect-button {
+:root[data-theme='dark'] .gist-connect-button {
   background: var(--surface-raised);
   border: 1px solid var(--border-strong);
 }
-:root[data-theme='dark'] .github-connect-button:disabled {
+:root[data-theme='dark'] .gist-connect-button:disabled {
   color: var(--muted);
   background: var(--surface);
 }
-:root[data-theme='dark'] .github-gist-target {
+:root[data-theme='dark'] .gist-target {
   color: var(--text);
   background: var(--surface);
 }
-:root[data-theme='dark'] .github-password-panel {
+:root[data-theme='dark'] .gist-password-panel {
   color: var(--text);
   background: var(--surface);
 }
-:root[data-theme='dark'] .github-password-heading button,
-:root[data-theme='dark'] .github-password-value button,
-:root[data-theme='dark'] .github-password-editor-actions button {
+:root[data-theme='dark'] .gist-password-heading button,
+:root[data-theme='dark'] .gist-password-value button,
+:root[data-theme='dark'] .gist-password-editor-actions button {
   color: var(--text);
   background: var(--surface);
 }
-:root[data-theme='dark'] .github-password-value input,
-:root[data-theme='dark'] .github-password-editor input {
+:root[data-theme='dark'] .gist-password-value input,
+:root[data-theme='dark'] .gist-password-editor input {
   color: var(--text);
   background: var(--surface);
 }
-:root[data-theme='dark'] .github-password-editor-actions button.is-primary {
+:root[data-theme='dark'] .gist-password-editor-actions button.is-primary {
   background: var(--surface-raised);
   border-color: var(--border-strong);
 }
-:root[data-theme='dark'] .github-password-heading button:hover:not(:disabled),
-:root[data-theme='dark'] .github-password-value button:hover:not(:disabled),
-:root[data-theme='dark'] .github-password-editor-actions button:hover:not(:disabled) {
+:root[data-theme='dark'] .gist-password-heading button:hover:not(:disabled),
+:root[data-theme='dark'] .gist-password-value button:hover:not(:disabled),
+:root[data-theme='dark'] .gist-password-editor-actions button:hover:not(:disabled) {
   border-color: rgba(91, 140, 255, 0.48);
 }
-:root[data-theme='dark'] .github-password-editor-actions button.is-primary:hover:not(:disabled) {
+:root[data-theme='dark'] .gist-password-editor-actions button.is-primary:hover:not(:disabled) {
   background: var(--surface-raised);
   border-color: var(--border-strong);
 }
-:root[data-theme='dark'] .github-password-heading button:disabled,
-:root[data-theme='dark'] .github-password-value button:disabled,
-:root[data-theme='dark'] .github-password-editor-actions button:disabled {
+:root[data-theme='dark'] .gist-password-heading button:disabled,
+:root[data-theme='dark'] .gist-password-value button:disabled,
+:root[data-theme='dark'] .gist-password-editor-actions button:disabled {
   color: var(--muted);
 }
-:root[data-theme='dark'] .github-password-warning {
+:root[data-theme='dark'] .gist-password-warning {
   color: #f3b85b;
 }
-:root[data-theme='dark'] .github-connected-panel .github-sync-error,
-:root[data-theme='dark'] .github-sync-error {
+:root[data-theme='dark'] .gist-connected-panel .gist-sync-error,
+:root[data-theme='dark'] .gist-sync-error {
   color: #ff6b75;
 }
-:root[data-theme='dark'] .github-device-code {
+:root[data-theme='dark'] .gist-device-code {
   color: var(--muted);
   background: rgba(91, 140, 255, 0.14);
   border: 1px solid rgba(91, 140, 255, 0.48);
 }
-:root[data-theme='dark'] .github-device-code-value button {
+:root[data-theme='dark'] .gist-device-code-value button {
   background: var(--surface);
   border: 1px solid rgba(91, 140, 255, 0.48);
 }
-:root[data-theme='dark'] .github-device-code-value button:hover {
+:root[data-theme='dark'] .gist-device-code-value button:hover {
   background: rgba(91, 140, 255, 0.14);
 }
-:root[data-theme='dark'] .github-sync-actions button {
+:root[data-theme='dark'] .gist-sync-actions button {
   color: var(--text);
   background: var(--surface);
 }
-:root[data-theme='dark'] .github-sync-actions button:hover:not(:disabled) {
+:root[data-theme='dark'] .gist-sync-actions button:hover:not(:disabled) {
   border-color: rgba(91, 140, 255, 0.48);
   background: rgba(91, 140, 255, 0.14);
 }
-:root[data-theme='dark'] .github-sync-actions button:disabled {
+:root[data-theme='dark'] .gist-sync-actions button[aria-pressed='true'] {
+  color: var(--blue);
+  background: var(--blue-soft);
+  border-color: var(--blue);
+}
+:root[data-theme='dark'] .gist-sync-actions button:disabled {
   color: var(--muted);
 }
 :root[data-theme='dark'] .setting-row small {

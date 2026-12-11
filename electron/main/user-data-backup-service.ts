@@ -167,7 +167,7 @@ export class UserDataBackupService {
       throw new Error('待导入的用户数据已失效，请重新选择备份文件')
     }
     if (this.preparedImport.sourceVersion !== options.sourceVersion) {
-      throw new Error('待恢复的 GitHub Gist 版本与下载版本不一致，请重新下载')
+      throw new Error('待恢复的 Gist 来源或版本与下载记录不一致，请重新下载')
     }
     const document = this.preparedImport.document
     const stagingDirectory = join(this.userDataDirectory, '.restore-staging', importId)

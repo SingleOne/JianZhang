@@ -1139,9 +1139,9 @@ const demoApi: StockDesktopApi = {
       failed: categoryIds.map((id) => ({ id, message: '演示模式没有可清理的本地缓存' }))
     }
   },
-  async getGitHubSyncSettings() {
+  async getGistSyncSettings() {
     return {
-      oauthAvailable: false,
+      connectionAvailable: false,
       connected: false,
       hasStoredPassword: false,
       syncPasswordReady: false,
@@ -1154,38 +1154,44 @@ const demoApi: StockDesktopApi = {
   async completeGitHubLogin() {
     throw new Error('GitHub 网页授权仅在 Windows 桌面版中可用')
   },
-  async refreshGitHubGist() {
-    throw new Error('GitHub Gist 同步仅在 Windows 桌面版中可用')
+  async openGiteeTokenPage() {
+    throw new Error('Gitee Gist 同步仅在桌面版中可用')
   },
-  async getGitHubSyncPassword() {
+  async connectGiteeGist() {
+    throw new Error('Gitee Gist 同步仅在桌面版中可用')
+  },
+  async refreshSyncGist() {
+    throw new Error('Gist 同步仅在桌面版中可用')
+  },
+  async getGistSyncPassword() {
     return null
   },
-  async generateGitHubSyncPassword() {
+  async generateGistSyncPassword() {
     throw new Error('同步密钥生成仅在 Windows 桌面版中可用')
   },
-  async saveGitHubSyncPassword() {
-    throw new Error('GitHub Gist 同步仅在 Windows 桌面版中可用')
+  async saveGistSyncPassword() {
+    throw new Error('Gist 同步仅在桌面版中可用')
   },
-  async disconnectGitHub() {
+  async disconnectSyncGist() {
     return {
-      oauthAvailable: false,
+      connectionAvailable: false,
       connected: false,
       hasStoredPassword: false,
       syncPasswordReady: false,
       requiresRemoteRestore: false
     }
   },
-  async uploadUserDataToGitHub() {
-    throw new Error('GitHub 同步仅在 Windows 桌面版中可用')
+  async uploadUserDataToGist() {
+    throw new Error('Gist 同步仅在桌面版中可用')
   },
   async importMobileTrades() {
     throw new Error('手机成交同步仅在见涨桌面端可用')
   },
-  async downloadUserDataFromGitHub() {
-    throw new Error('GitHub 同步仅在 Windows 桌面版中可用')
+  async downloadUserDataFromGist() {
+    throw new Error('Gist 同步仅在桌面版中可用')
   },
-  async applyGitHubGistRestore() {
-    throw new Error('GitHub Gist 同步仅在 Windows 桌面版中可用')
+  async applyGistRestore() {
+    throw new Error('Gist 同步仅在桌面版中可用')
   },
   async hideWindow() {},
   async quitApp() {},
