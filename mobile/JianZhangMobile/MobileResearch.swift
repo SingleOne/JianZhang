@@ -1,19 +1,26 @@
 import Foundation
 
-enum ResearchPage: String, Hashable {
-    case scan, fundamental, dividend
+enum ResearchPage: String, Hashable, CaseIterable {
+    case fundamental, dividend
 
     var title: String {
         switch self {
-        case .scan: "收盘扫描"
         case .fundamental: "基本面初筛"
         case .dividend: "分红融资榜"
         }
     }
 
+    var categoryTitle: String { self == .fundamental ? "行业" : "交易所" }
+
+    func category(for row: MobileResearch.Row) -> String? {
+        switch self {
+        case .fundamental: row.context
+        case .dividend: row.exchange
+        }
+    }
+
     var icon: String {
         switch self {
-        case .scan: "waveform.path.ecg"
         case .fundamental: "line.3.horizontal.decrease.circle"
         case .dividend: "trophy"
         }
@@ -35,8 +42,6 @@ struct MobileResearch: Decodable {
             case "percent":
                 if signed == true { return percent(value) }
                 return (value / 100).formatted(.percent.precision(.fractionLength(2)))
-            case "multiple":
-                return value.formatted(.number.precision(.fractionLength(2))) + " 倍"
             case "hundredMillion":
                 return value.formatted(.number.precision(.fractionLength(2))) + " 亿元"
             default:
@@ -50,11 +55,20 @@ struct MobileResearch: Decodable {
         let code: String
         let name: String
         let context: String?
-        let tags: [String]?
         let rank: Int?
         let metrics: [Metric]
 
         var id: String { quoteId }
+
+        var exchange: String {
+            if quoteId.hasPrefix("1.") { return "上交所" }
+            if code.hasPrefix("4") || code.hasPrefix("8") || code.hasPrefix("92") { return "北交所" }
+            return "深交所"
+        }
+
+        func metric(_ label: String) -> Double? {
+            metrics.first { $0.label == label }?.value
+        }
     }
 
     struct ResultList: Decodable {
@@ -103,7 +117,6 @@ struct MobileResearch: Decodable {
         let rows: [Action]
     }
 
-    let scan: ResultList?
     let fundamental: ResultList?
     let dividend: ResultList?
     let reports: [String: [Report]]
@@ -111,7 +124,6 @@ struct MobileResearch: Decodable {
 
     func list(_ page: ResearchPage) -> ResultList? {
         switch page {
-        case .scan: scan
         case .fundamental: fundamental
         case .dividend: dividend
         }

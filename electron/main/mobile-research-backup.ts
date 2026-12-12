@@ -2,11 +2,9 @@ import type {
   AppState,
   CompanyReportLibraryResult,
   CorporateActionListResult,
-  DailyMarketScanResult,
   DividendFinancingSnapshot,
   FundamentalSnapshot
 } from '../../src/shared/types'
-import { DAILY_MARKET_SCAN_SIGNAL_LABELS } from '../../src/lib/daily-market-scan'
 import {
   DEFAULT_FUNDAMENTAL_SCREENING_CRITERIA,
   screenFundamentalCompanies
@@ -15,7 +13,6 @@ import { mobileCorporateAction } from '../../src/shared/mobile-corporate-action'
 import { officialResearchURL, type MobileResearchSnapshot } from '../../src/shared/mobile-research'
 
 interface ResearchSources {
-  scan: DailyMarketScanResult | null
   fundamental: FundamentalSnapshot | null
   dividend: DividendFinancingSnapshot | null
   reports: (quoteId: string) => CompanyReportLibraryResult | null
@@ -29,37 +26,8 @@ export function projectMobileResearch(
 ): MobileResearchSnapshot {
   const result: MobileResearchSnapshot = {
     schemaVersion: 1,
-    scan: previous?.scan,
     fundamental: previous?.fundamental,
     dividend: previous?.dividend
-  }
-  const scan = sources.scan
-  if (scan && (!result.scan || scan.generatedAt >= result.scan.generatedAt)) {
-    result.scan = {
-      date: scan.tradingDate,
-      generatedAt: scan.generatedAt,
-      basis:
-        scan.source +
-        ' · 扫描 ' +
-        scan.activeCount +
-        ' 只 · ' +
-        scan.rows.length +
-        ' 只命中 · ' +
-        scan.signalCount +
-        ' 条信号',
-      rows: scan.rows.map((row) => ({
-        quoteId: row.quoteId,
-        code: row.code,
-        name: row.name,
-        context: row.marketLabel,
-        tags: row.signals.map((signal) => DAILY_MARKET_SCAN_SIGNAL_LABELS[signal]),
-        metrics: [
-          { label: '涨跌幅', value: row.changePercent, unit: 'percent', signed: true },
-          { label: '量比', value: row.volumeRatio, unit: 'multiple' },
-          { label: '收盘价', value: row.latest }
-        ]
-      }))
-    }
   }
   const fundamental = sources.fundamental
   if (

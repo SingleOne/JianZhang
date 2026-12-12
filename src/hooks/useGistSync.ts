@@ -186,6 +186,7 @@ export function useGistSync({
           messages.push(`已导入 ${result.imported} 项手机变更。上传桌面备份后，手机会确认同步。`)
         }
         if (result.marketIndexSettingsUpdated) messages.push('已导入手机的市场指数设置。')
+        if (result.watchlistOrderUpdated) messages.push('已同步手机的自选顺序。')
         showUploadNotice(messages.join(' ') || '暂无可导入的手机变更。')
         if (result.conflicts.length > 0) {
           setErrors((current) => ({

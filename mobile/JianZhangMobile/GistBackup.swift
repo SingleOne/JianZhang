@@ -87,6 +87,7 @@ struct GistBackup {
         let ledger: String
         let research: String
         let marketIndexSelection: MarketIndexSelection?
+        let watchlistOrder: WatchlistOrder?
         let tag: String?
     }
 
@@ -115,10 +116,21 @@ struct GistBackup {
                 tag = nil
             }
         }
+        var order: WatchlistOrder?
+        if let orderFile = gist.files[WatchlistOrder.filename] {
+            do {
+                let content = try await open(orderFile, credentials: credentials, account: account)
+                order = try await kernel.readWatchlistOrder(content, gistID: credentials.gistID)
+            } catch {
+                try Task.checkCancellation()
+                tag = nil
+            }
+        }
         return Download(
             ledger: backup.ledger,
             research: backup.research,
             marketIndexSelection: selection,
+            watchlistOrder: order,
             tag: tag
         )
     }
@@ -134,6 +146,12 @@ struct GistBackup {
                                     credentials: GistCredentials, account: GitHubAccount) async throws {
         try await upload(selection, file: MarketIndexSelection.filename,
                          credentials: credentials, account: account, operation: "保存市场指数设置")
+    }
+
+    func uploadWatchlistOrder(_ order: WatchlistOrder,
+                              credentials: GistCredentials, account: GitHubAccount) async throws {
+        try await upload(order, file: WatchlistOrder.filename,
+                         credentials: credentials, account: account, operation: "保存自选顺序")
     }
 
     private func open(_ file: File, credentials: GistCredentials, account: GitHubAccount) async throws -> Data {

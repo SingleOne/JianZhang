@@ -1,7 +1,7 @@
 export interface MobileResearchMetric {
   label: string
   value: number | null
-  unit?: 'percent' | 'multiple' | 'hundredMillion'
+  unit?: 'percent' | 'hundredMillion'
   signed?: boolean
 }
 
@@ -10,7 +10,6 @@ export interface MobileResearchRow {
   code: string
   name: string
   context?: string
-  tags?: string[]
   rank?: number
   metrics: MobileResearchMetric[]
 }
@@ -47,7 +46,6 @@ export interface MobileCorporateActionList {
 
 export interface MobileResearchSnapshot {
   schemaVersion: 1
-  scan?: MobileResearchList
   fundamental?: MobileResearchList
   dividend?: MobileResearchList
   actionLists?: Record<string, MobileCorporateActionList>
@@ -58,7 +56,7 @@ export function parseMobileResearchSnapshot(value: unknown): MobileResearchSnaps
   if (!value || typeof value !== 'object') return undefined
   const snapshot = value as MobileResearchSnapshot
   if (snapshot.schemaVersion !== 1) return undefined
-  const { scan, fundamental, dividend, actionLists, reportLinks } = snapshot
+  const { fundamental, dividend, actionLists, reportLinks } = snapshot
   const validActions = Object.entries(actionLists ?? {})
     .filter(([, list]) => list && typeof list.fetchedAt === 'string' && Array.isArray(list.rows))
     .map(
@@ -81,7 +79,6 @@ export function parseMobileResearchSnapshot(value: unknown): MobileResearchSnaps
     )
   return {
     schemaVersion: 1,
-    scan: Array.isArray(scan?.rows) ? scan : undefined,
     fundamental: Array.isArray(fundamental?.rows) ? fundamental : undefined,
     dividend: Array.isArray(dividend?.rows) ? dividend : undefined,
     actionLists: validActions.length ? Object.fromEntries(validActions) : undefined,

@@ -1,5 +1,6 @@
 import { applyMobileTrades } from '../../src/lib/mobile-trade-entry'
 import { applyMarketIndexSelection } from '../../src/shared/market-index-sync'
+import { applyWatchlistOrder } from '../../src/shared/watchlist-order'
 import { evaluateStopLosses } from '../../src/shared/stop-loss'
 import {
   accountFeeSettings,
@@ -1075,15 +1076,13 @@ if (!hasSingleInstanceLock) {
       disconnectSyncGist: (provider) => gistSync[provider].disconnect(),
       uploadUserDataToGist: async (provider, expectedRemoteVersion) => {
         if (provider === 'github') {
-          const [scan, fundamental, dividend] = await Promise.all([
-            dailyMarketScanService!.getSavedResult(),
+          const [fundamental, dividend] = await Promise.all([
             fundamentalDataService!.getSnapshot(),
             dividendFinancingService!.getSnapshot()
           ])
           const research = projectMobileResearch(
             stateStore!.exportCommittedState(),
             {
-              scan,
               fundamental,
               dividend,
               reports: (quoteId) => companyReportService!.getCached(quoteId),
@@ -1097,12 +1096,15 @@ if (!hasSingleInstanceLock) {
         return gistSync[provider].upload(backup, apiKeyCount, expectedRemoteVersion)
       },
       importMobileTrades: async () => {
-        const { trades, marketIndexSelection } = await gistSync.github.downloadMobileChanges()
+        const { trades, marketIndexSelection, watchlistOrder } =
+          await gistSync.github.downloadMobileChanges()
         const result = applyMobileTrades(state, trades)
-        const settings = applyMarketIndexSelection(result.state.settings, marketIndexSelection)
-        const marketIndexSettingsUpdated = settings !== result.state.settings
-        if (result.imported > 0 || marketIndexSettingsUpdated) {
-          state = stateStore!.normalize({ ...result.state, settings })
+        const ordered = applyWatchlistOrder(result.state, watchlistOrder)
+        const watchlistOrderUpdated = ordered !== result.state
+        const settings = applyMarketIndexSelection(ordered.settings, marketIndexSelection)
+        const marketIndexSettingsUpdated = settings !== ordered.settings
+        if (result.imported > 0 || marketIndexSettingsUpdated || watchlistOrderUpdated) {
+          state = stateStore!.normalize({ ...ordered, settings })
           persistState()
           sendToWindows('state:updated', state)
           syncWindowSurfaces()
@@ -1112,7 +1114,8 @@ if (!hasSingleInstanceLock) {
           imported: result.imported,
           alreadyRecorded: result.alreadyRecorded,
           conflicts: result.conflicts,
-          marketIndexSettingsUpdated
+          marketIndexSettingsUpdated,
+          watchlistOrderUpdated
         }
       },
       downloadUserDataFromGist: async (provider) => {

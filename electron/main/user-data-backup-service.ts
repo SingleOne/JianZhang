@@ -116,8 +116,9 @@ export class UserDataBackupService {
   }
 
   saveMobileResearch(snapshot: MobileResearchSnapshot): void {
-    if (!snapshot.scan && !snapshot.fundamental && !snapshot.dividend &&
-        !snapshot.actionLists && !snapshot.reportLinks) return
+    if (!snapshot.fundamental && !snapshot.dividend && !snapshot.actionLists && !snapshot.reportLinks) {
+      return
+    }
     if (JSON.stringify(this.getMobileResearch()) !== JSON.stringify(snapshot)) {
       atomicWriteJsonSync(this.filePath(MOBILE_RESEARCH_PATH), snapshot)
     }

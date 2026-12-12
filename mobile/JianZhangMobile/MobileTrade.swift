@@ -74,14 +74,73 @@ struct MobileWatchlistAdd: Codable {
     }
 }
 
+struct MobileWatchlistPriority: Codable {
+    static let kind = "watchlist-priority"
+
+    let action: String
+    let id: String
+    let quoteId: String
+    let recordedAt: String
+    let isPriority: Bool
+
+    init(quoteId: String, isPriority: Bool) {
+        self.action = Self.kind
+        self.id = UUID().uuidString.lowercased()
+        self.quoteId = quoteId
+        self.recordedAt = Date().ISO8601Format(.init(includingFractionalSeconds: true))
+        self.isPriority = isPriority
+    }
+}
+
+struct MobileAlertEdit: Codable {
+    static let kind = "alert-edit"
+
+    struct Change: Codable {
+        enum Kind: String, Codable { case condition, stopLoss, batch }
+
+        struct StopLossSettings: Codable {
+            let mode: AlertStopLossRule.Mode
+            let percent: Double
+        }
+
+        let kind: Kind
+        var beforeCondition: AlertCondition?
+        var condition: AlertCondition?
+        var beforeStopLoss: AlertStopLossRule?
+        var stopLoss: StopLossSettings?
+        var preparedStopLoss: AlertStopLossRule?
+        var batchId: String?
+        var beforeBatch: BatchAlertSettings?
+        var batch: BatchAlertSettings?
+    }
+
+    let action: String
+    let id: String
+    let quoteId: String
+    let recordedAt: String
+    let change: Change
+
+    init(quoteId: String, change: Change) {
+        self.action = Self.kind
+        self.id = UUID().uuidString.lowercased()
+        self.quoteId = quoteId
+        self.recordedAt = Date().ISO8601Format(.init(includingFractionalSeconds: true))
+        self.change = change
+    }
+}
+
 enum MobileLedgerChange: Codable, Identifiable {
+    case alertEdit(MobileAlertEdit)
     case watchlistAdd(MobileWatchlistAdd)
+    case watchlistPriority(MobileWatchlistPriority)
     case trade(MobileTrade)
     case action(MobileLedgerAction)
 
     var id: String {
         switch self {
+        case .alertEdit(let edit): edit.id
         case .watchlistAdd(let add): add.id
+        case .watchlistPriority(let priority): priority.id
         case .trade(let trade): trade.id
         case .action(let action): action.id
         }
@@ -93,18 +152,25 @@ enum MobileLedgerChange: Codable, Identifiable {
 
     init(from decoder: Decoder) throws {
         let keys = try decoder.container(keyedBy: CodingKeys.self)
-        if let action = try keys.decodeIfPresent(String.self, forKey: .action) {
-            self = action == MobileWatchlistAdd.kind
-                ? .watchlistAdd(try MobileWatchlistAdd(from: decoder))
-                : .action(try MobileLedgerAction(from: decoder))
-        } else {
+        switch try keys.decodeIfPresent(String.self, forKey: .action) {
+        case MobileAlertEdit.kind:
+            self = .alertEdit(try MobileAlertEdit(from: decoder))
+        case MobileWatchlistAdd.kind:
+            self = .watchlistAdd(try MobileWatchlistAdd(from: decoder))
+        case MobileWatchlistPriority.kind:
+            self = .watchlistPriority(try MobileWatchlistPriority(from: decoder))
+        case nil:
             self = .trade(try MobileTrade(from: decoder))
+        default:
+            self = .action(try MobileLedgerAction(from: decoder))
         }
     }
 
     func encode(to encoder: Encoder) throws {
         switch self {
+        case .alertEdit(let edit): try edit.encode(to: encoder)
         case .watchlistAdd(let add): try add.encode(to: encoder)
+        case .watchlistPriority(let priority): try priority.encode(to: encoder)
         case .trade(let trade): try trade.encode(to: encoder)
         case .action(let action): try action.encode(to: encoder)
         }
@@ -156,15 +222,27 @@ struct MobileTradeJournal: Encodable {
     let gistId: String
     let trades: [MobileLedgerChange]
     let watchlistAdds: [MobileWatchlistAdd]?
+    let watchlistPriorities: [MobileWatchlistPriority]?
+    let alertEdits: [MobileAlertEdit]?
 
     init(gistId: String, trades: [MobileLedgerChange]) {
         let additions = trades.compactMap { entry -> MobileWatchlistAdd? in
             if case .watchlistAdd(let add) = entry { return add }
             return nil
         }
+        let priorities = trades.compactMap { entry -> MobileWatchlistPriority? in
+            if case .watchlistPriority(let priority) = entry { return priority }
+            return nil
+        }
+        let alertChanges = trades.compactMap { entry -> MobileAlertEdit? in
+            if case .alertEdit(let edit) = entry { return edit }
+            return nil
+        }
         let tradeChanges = trades.filter {
-            if case .watchlistAdd = $0 { return false }
-            return true
+            switch $0 {
+            case .trade, .action: return true
+            case .watchlistAdd, .watchlistPriority, .alertEdit: return false
+            }
         }
         self.version = tradeChanges.contains {
             if case .action = $0 { return true }
@@ -173,5 +251,7 @@ struct MobileTradeJournal: Encodable {
         self.gistId = gistId
         self.trades = tradeChanges
         self.watchlistAdds = additions.isEmpty ? nil : additions
+        self.watchlistPriorities = priorities.isEmpty ? nil : priorities
+        self.alertEdits = alertChanges.isEmpty ? nil : alertChanges
     }
 }

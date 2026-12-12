@@ -2,7 +2,71 @@ import Observation
 import UIKit
 import UserNotifications
 
+struct AlertCondition: Codable, Identifiable, Equatable {
+    enum Metric: String, Codable, CaseIterable {
+        case price, changePercent, profitPercent
+
+        var title: String {
+            switch self {
+            case .price: "股价"
+            case .changePercent: "当日涨幅"
+            case .profitPercent: "持仓收益率"
+            }
+        }
+    }
+
+    enum Comparison: String, Codable, CaseIterable {
+        case gte, lte
+
+        var title: String { self == .gte ? "达到或高于" : "达到或低于" }
+    }
+
+    let id: String
+    let metric: Metric
+    let comparison: Comparison
+    let target: Double
+    let enabled: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case id, metric, target, enabled
+        case comparison = "operator"
+    }
+}
+
+struct AlertStopLossRule: Codable {
+    enum Mode: String, Codable, CaseIterable {
+        case trailingClose, trailingHigh, fixedCost
+
+        var title: String {
+            switch self {
+            case .trailingClose: "收盘价跟踪"
+            case .trailingHigh: "最高价跟踪"
+            case .fixedCost: "固定成本"
+            }
+        }
+    }
+
+    let mode: Mode
+    let percent: Double
+    let referencePrice: Double
+    let resetId: String?
+    let startedAt: String?
+    let quoteDate: String?
+}
+
+struct BatchAlertSettings: Codable, Equatable {
+    let priceEnabled: Bool
+    let floatingEnabled: Bool
+    let floatingThreshold: Double
+    let buyTargets: [Double]
+    let sellTargets: [Double]
+}
+
 struct MarketAlertRule: Decodable, Identifiable {
+    enum Direction: String, Decodable, Hashable {
+        case up, down
+    }
+
     enum Status: String, Decodable {
         case armed, triggered, handled, disabled
         case profit = "profit-triggered"
@@ -25,7 +89,17 @@ struct MarketAlertRule: Decodable, Identifiable {
     let title: String
     let detail: String
     let status: Status
+    let direction: Direction?
     let triggeredAt: String?
+
+    var triggeredDirection: Direction? {
+        switch status {
+        case .triggered: direction
+        case .profit: .up
+        case .loss: .down
+        case .armed, .handled, .disabled: nil
+        }
+    }
 }
 
 struct MarketAlertEvent: Codable, Identifiable, Sendable {
@@ -34,6 +108,9 @@ struct MarketAlertEvent: Codable, Identifiable, Sendable {
     let title: String
     let body: String
     let triggeredAt: String
+    var readAt: Date?
+
+    var isRead: Bool { readAt != nil }
 }
 
 @MainActor
@@ -44,7 +121,13 @@ final class MarketNotifications: NSObject, UNUserNotificationCenterDelegate {
     private let center = UNUserNotificationCenter.current()
     private(set) var authorization: UNAuthorizationStatus?
     private(set) var error: String?
-    var pendingQuoteId: String?
+
+    struct OpenRequest: Equatable {
+        let quoteId: String
+        let eventId: String
+    }
+
+    var pendingAlert: OpenRequest?
 
     func updateAuthorization() async {
         authorization = await center.notificationSettings().authorizationStatus
@@ -93,7 +176,8 @@ final class MarketNotifications: NSObject, UNUserNotificationCenterDelegate {
     ) async {
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               let quoteId = response.notification.request.content.userInfo["quoteId"] as? String else { return }
-        await MainActor.run { pendingQuoteId = quoteId }
+        let eventId = response.notification.request.identifier
+        await MainActor.run { pendingAlert = OpenRequest(quoteId: quoteId, eventId: eventId) }
     }
 }
 

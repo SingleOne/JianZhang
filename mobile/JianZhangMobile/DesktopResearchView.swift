@@ -4,22 +4,27 @@ struct DesktopResearchView: View {
     let store: PortfolioStore
     let page: ResearchPage
     @State private var query = ""
+    @State private var filters = ResearchFilters()
     @State private var limit = 40
 
     var body: some View {
         List {
             if let list = store.research?.list(page) {
+                let matching = filters.results(list.rows, page: page, query: query)
                 Section {
                     LabeledContent("数据日期", value: list.date)
                     LabeledContent("生成时间", value: timestamp(list.generatedAt))
-                    LabeledContent("结果", value: list.rows.count.formatted() + " 只")
+                    LabeledContent("结果", value: "\(matching.count.formatted()) / \(list.rows.count.formatted()) 只")
                 } footer: {
                     if let basis = list.basis { Text(basis).font(.footnote) }
                 }
-                let matching = rows(list)
+                if !list.rows.isEmpty {
+                    ResearchFilterControls(page: page, list: list, filters: $filters)
+                }
+
                 Section {
                     if matching.isEmpty {
-                        Text(query.isEmpty ? "这次没有匹配的股票" : "未找到匹配的股票")
+                        Text(list.rows.isEmpty ? "本期暂无入选股票" : "未找到匹配的股票")
                             .foregroundStyle(.secondary)
                     }
                     ForEach(matching.prefix(limit)) { row in
@@ -47,36 +52,175 @@ struct DesktopResearchView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "股票名称、代码")
         .onChange(of: query) { _, _ in limit = 40 }
+        .onChange(of: filters) { _, _ in limit = 40 }
         .refreshable { await store.synchronizeLedger() }
-    }
-
-    private func rows(_ list: MobileResearch.ResultList) -> [MobileResearch.Row] {
-        let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return list.rows }
-        return list.rows.filter { row in
-            [row.name, row.code, row.context ?? "", (row.tags ?? []).joined(separator: " ")]
-                .contains { $0.localizedStandardContains(value) }
-        }
     }
 
     private func resultRow(_ row: MobileResearch.Row) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(row.rank.map { "\($0). \(row.name)" } ?? row.name).font(.headline)
-            Text([row.code, row.context].compactMap { $0 }.joined(separator: " · "))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            if let tags = row.tags, !tags.isEmpty {
-                Text(tags.joined(separator: " · ")).font(.footnote)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(row.rank.map { "\($0). \(row.name)" } ?? row.name)
+                    .font(.headline)
+                    .layoutPriority(1)
+                Spacer(minLength: 0)
+                Text([row.code, page.category(for: row)].compactMap { $0 }.joined(separator: " · "))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
             }
             ForEach(row.metrics) { metric in
-                LabeledContent(metric.label) {
-                    Text(metric.display).foregroundStyle(metric.signed == true ? direction(metric.value) : Color.primary)
-                }
-                .font(.footnote)
+                ResearchMetricRow(metric: metric)
+                    .font(.footnote)
             }
         }
         .padding(.vertical, 3)
         .monospacedDigit()
+    }
+}
+
+private struct ResearchFilters: Equatable {
+    enum Sort: Hashable {
+        case snapshot, code, metric(String)
+    }
+
+    var category: String?
+    var minimumMetric: String?
+    var minimumText = ""
+    var sort = Sort.snapshot
+    var ascending = false
+
+    var minimum: Double? {
+        let separator = Locale.current.decimalSeparator ?? "."
+        let raw = minimumText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Double(raw.replacingOccurrences(of: separator, with: ".")).flatMap { $0.isFinite ? $0 : nil }
+    }
+
+    func results(_ rows: [MobileResearch.Row], page: ResearchPage, query: String) -> [MobileResearch.Row] {
+        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowerBound = minimum
+        let filtered = rows.filter { row in
+            let group = page.category(for: row)
+            guard category == nil || category == group else { return false }
+            if !search.isEmpty &&
+                ![row.name, row.code, group ?? ""].contains(where: { $0.localizedStandardContains(search) }) {
+                return false
+            }
+            if let minimumMetric, let lowerBound {
+                return row.metric(minimumMetric).map { $0 >= lowerBound } ?? false
+            }
+            return true
+        }
+        switch sort {
+        case .snapshot:
+            return filtered
+        case .code:
+            return filtered.sorted { ascending ? $0.code < $1.code : $0.code > $1.code }
+        case .metric(let label):
+            return filtered.sorted { left, right in
+                let lhs = left.metric(label)
+                let rhs = right.metric(label)
+                if let lhs, let rhs, lhs != rhs { return ascending ? lhs < rhs : lhs > rhs }
+                if (lhs == nil) != (rhs == nil) { return lhs != nil }
+                return left.code < right.code
+            }
+        }
+    }
+}
+
+private struct ResearchFilterControls: View {
+    let page: ResearchPage
+    let list: MobileResearch.ResultList
+    @Binding var filters: ResearchFilters
+
+    var body: some View {
+        let categories = Set(list.rows.compactMap { page.category(for: $0) }).sorted {
+            $0.localizedStandardCompare($1) == .orderedAscending
+        }
+        let metrics = list.rows.first?.metrics.map(\.label) ?? []
+        Section("筛选与排序") {
+            if !categories.isEmpty {
+                Picker(page.categoryTitle, selection: $filters.category) {
+                    Text("全部").tag(String?.none)
+                    ForEach(categories, id: \.self) { category in
+                        Text(category).tag(Optional(category))
+                    }
+                }
+            }
+
+            if !metrics.isEmpty {
+                Picker("指标下限", selection: $filters.minimumMetric) {
+                    Text("不限").tag(String?.none)
+                    ForEach(metrics, id: \.self) { metric in
+                        Text(metric).tag(Optional(metric))
+                    }
+                }
+                .onChange(of: filters.minimumMetric) { _, _ in filters.minimumText = "" }
+
+                if let metric = filters.minimumMetric {
+                    TextField("输入\(metric)下限", text: $filters.minimumText)
+                        .keyboardType(.numbersAndPunctuation)
+                    if !filters.minimumText.isEmpty && filters.minimum == nil {
+                        Text("请输入有效数值")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Picker("排序依据", selection: $filters.sort) {
+                Text("桌面顺序").tag(ResearchFilters.Sort.snapshot)
+                Text("股票代码").tag(ResearchFilters.Sort.code)
+                ForEach(metrics, id: \.self) { metric in
+                    Text(metric).tag(ResearchFilters.Sort.metric(metric))
+                }
+            }
+            if filters.sort != .snapshot {
+                Picker("排序方向", selection: $filters.ascending) {
+                    Text("从高到低").tag(false)
+                    Text("从低到高").tag(true)
+                }
+                .pickerStyle(.segmented)
+            }
+
+            if filters != ResearchFilters() {
+                Button("重置筛选与排序") { filters = ResearchFilters() }
+            }
+        }
+    }
+}
+
+struct StockResearchHighlights: View {
+    let research: MobileResearch?
+    let quoteId: String
+
+    var body: some View {
+        ForEach(ResearchPage.allCases, id: \.self) { page in
+            if let list = research?.list(page), let row = list.rows.first(where: { $0.id == quoteId }) {
+                Section(page.title) {
+                    LabeledContent("数据日期", value: list.date)
+                    if let category = page.category(for: row) {
+                        LabeledContent(page.categoryTitle, value: category)
+                    }
+                    if let rank = row.rank {
+                        LabeledContent("质量评分排名", value: rank.formatted())
+                    }
+                    ForEach(row.metrics) { metric in
+                        ResearchMetricRow(metric: metric)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct ResearchMetricRow: View {
+    let metric: MobileResearch.Metric
+
+    var body: some View {
+        LabeledContent(metric.label) {
+            Text(metric.display)
+                .foregroundStyle(metric.signed == true ? direction(metric.value) : Color.primary)
+        }
     }
 }
 

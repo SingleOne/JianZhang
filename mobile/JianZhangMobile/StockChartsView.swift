@@ -140,86 +140,130 @@ private struct StockPricePlot: View {
         return (minimum - padding)...(maximum + padding)
     }
 
+    private var intradayTint: Color {
+        guard let reference = data.previousClose, let last = data.bars.last, last.close != reference else {
+            return .blue
+        }
+        return direction(last.close - reference)
+    }
+
     var body: some View {
+        let intraday = period == .intraday
+        let prices = priceDomain
+        let priceSpan = prices.upperBound - prices.lowerBound
+        let maximumVolume = data.bars.lazy.map(\.volume).max() ?? 0
+        let includesVolume = maximumVolume > 0
+        let volumeHeight = includesVolume ? priceSpan * 0.29 : 0
+        let volumeBase = prices.lowerBound - volumeHeight * 1.14
+        let yDomain = volumeBase...prices.upperBound
+        let yAxisPosition: AxisMarkPosition = intraday ? .trailing : .leading
+        let tint = intradayTint
+        let fill = LinearGradient(
+            colors: [tint.opacity(0.23), tint.opacity(0)],
+            startPoint: .top,
+            endPoint: UnitPoint(x: 0.5, y: priceSpan / (yDomain.upperBound - yDomain.lowerBound))
+        )
+        let selected = selectedBar
+        let current = selected ?? data.bars.last
+
         VStack(alignment: .leading, spacing: 6) {
-            if let bar = selectedBar ?? data.bars.last {
-                inspector(bar)
+            if let current {
+                inspector(current)
             }
 
             Chart {
-                if period == .intraday, let reference = data.previousClose {
-                    RuleMark(y: .value("昨收", reference))
-                        .foregroundStyle(.secondary.opacity(0.55))
-                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                }
-
                 ForEach(data.bars) { bar in
-                    if period == .intraday {
-                        LineMark(x: .value("时间", Double(bar.x)), y: .value("价格", bar.close),
+                    if includesVolume {
+                        let top = volumeBase + volumeHeight * (bar.volume / maximumVolume)
+                        volumeBar(bar, base: volumeBase, top: top)
+                    }
+
+                    if intraday {
+                        let x = Double(bar.x)
+                        AreaMark(x: .value("时间", x), yStart: .value("下沿", prices.lowerBound),
+                                 yEnd: .value("价格", bar.close))
+                            .interpolationMethod(.linear)
+                            .foregroundStyle(fill)
+                            .alignsMarkStylesWithPlotArea()
+                            .accessibilityHidden(true)
+
+                        LineMark(x: .value("时间", x), y: .value("价格", bar.close),
                                  series: .value("曲线", "价格"))
-                            .foregroundStyle(.blue)
+                            .interpolationMethod(.linear)
+                            .foregroundStyle(tint)
+                            .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .bevel))
+
                         if let average = bar.averagePrice {
-                            LineMark(x: .value("时间", Double(bar.x)), y: .value("均价", average),
+                            LineMark(x: .value("时间", x), y: .value("均价", average),
                                      series: .value("曲线", "均价"))
-                                .foregroundStyle(.orange)
-                        }
-                        if data.bars.count == 1 {
-                            PointMark(x: .value("时间", Double(bar.x)), y: .value("价格", bar.close))
-                                .foregroundStyle(.blue)
+                                .foregroundStyle(.orange.opacity(0.55))
+                                .lineStyle(StrokeStyle(lineWidth: 0.75, dash: [2, 2]))
                         }
                     } else {
-                        RuleMark(x: .value("时间", Double(bar.x)), yStart: .value("最低", bar.low),
-                                 yEnd: .value("最高", bar.high))
-                            .foregroundStyle(direction(bar.close - bar.open))
-                        if bar.open == bar.close {
-                            RuleMark(xStart: .value("开始", Double(bar.x) - 0.28),
-                                     xEnd: .value("结束", Double(bar.x) + 0.28), y: .value("价格", bar.close))
-                                .foregroundStyle(.secondary)
-                        } else {
-                            RectangleMark(xStart: .value("开始", Double(bar.x) - 0.28),
-                                          xEnd: .value("结束", Double(bar.x) + 0.28),
-                                          yStart: .value("下沿", min(bar.open, bar.close)),
-                                          yEnd: .value("上沿", max(bar.open, bar.close)))
-                                .foregroundStyle(direction(bar.close - bar.open))
-                        }
+                        candlestick(bar)
                     }
                 }
 
-                if let selectedBar {
-                    RuleMark(x: .value("所选时间", Double(selectedBar.x)))
-                        .foregroundStyle(.secondary)
+                if intraday, let reference = data.previousClose {
+                    RuleMark(y: .value("昨收", reference))
+                        .foregroundStyle(.secondary.opacity(0.55))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                }
+
+                if includesVolume {
+                    RuleMark(y: .value("成交量上沿", volumeBase + volumeHeight))
+                        .foregroundStyle(.secondary.opacity(0.18))
+                        .lineStyle(StrokeStyle(lineWidth: 0.5))
+                        .accessibilityHidden(true)
+                }
+
+                if let selected {
+                    RuleMark(x: .value("所选时间", Double(selected.x)))
+                        .foregroundStyle(.secondary.opacity(0.65))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 }
+
+                if intraday, let current {
+                    PointMark(x: .value("时间", Double(current.x)), y: .value("价格", current.close))
+                        .symbolSize(selected == nil ? 21 : 38)
+                        .foregroundStyle(tint)
+                        .accessibilityHidden(true)
+                }
             }
-            .chartXScale(domain: xDomain)
-            .chartYScale(domain: priceDomain)
+            .chartXScale(domain: xDomain, range: .plotDimension(padding: 0))
+            .chartYScale(domain: yDomain, range: .plotDimension(padding: 0))
             .chartXSelection(value: $selection)
             .chartXAxis {
                 AxisMarks(values: data.axis.map { Double($0.x) }) { value in
-                    AxisGridLine()
-                    AxisValueLabel {
-                        if let x = value.as(Double.self), let tick = data.axis.first(where: { Double($0.x) == x }) {
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+                        .foregroundStyle(.secondary.opacity(0.20))
+                    if let x = value.as(Double.self), let tick = data.axis.first(where: { Double($0.x) == x }) {
+                        AxisValueLabel(anchor: intraday ? timeLabelAnchor(tick.x) : nil) {
                             Text(tick.title).font(.footnote)
                         }
                     }
                 }
             }
             .chartYAxis {
-                AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-                    AxisGridLine()
-                    AxisValueLabel {
-                        if let price = value.as(Double.self) {
-                            Text(price.formatted(.number.precision(.fractionLength(2...3)))).font(.footnote)
+                AxisMarks(position: yAxisPosition, values: .automatic(desiredCount: 4)) { value in
+                    if let price = value.as(Double.self), prices.contains(price) {
+                        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+                            .foregroundStyle(.secondary.opacity(0.20))
+                        AxisValueLabel {
+                            Text(price.formatted(.number.precision(.fractionLength(2...4)))).font(.footnote)
+                        }
+                    }
+                }
+                if includesVolume {
+                    AxisMarks(position: yAxisPosition, values: [volumeBase + volumeHeight / 2]) {
+                        AxisValueLabel {
+                            Text("成交量").font(.footnote)
                         }
                     }
                 }
             }
-            .frame(height: 210)
-            .accessibilityLabel(period.title + "价格走势图")
-
-            if data.bars.contains(where: { $0.volume > 0 }) {
-                volumePlot
-            }
+            .frame(height: includesVolume ? 265 : 210)
+            .accessibilityLabel(period.title + (includesVolume ? "价格与成交量走势图" : "价格走势图"))
 
             Text(metadata)
                 .font(.footnote)
@@ -229,40 +273,83 @@ private struct StockPricePlot: View {
         .onChange(of: data.tradingDate) { _, _ in selection = nil }
     }
 
+    private func timeLabelAnchor(_ x: Int) -> UnitPoint {
+        if x == 0 { return .topLeading }
+        if x == data.lastX { return .topTrailing }
+        return .top
+    }
+
+    @ChartContentBuilder
+    private func candlestick(_ bar: StockChartData.Bar) -> some ChartContent {
+        let x = Double(bar.x)
+        RuleMark(x: .value("时间", x), yStart: .value("最低", bar.low), yEnd: .value("最高", bar.high))
+            .foregroundStyle(direction(bar.close - bar.open))
+        if bar.open == bar.close {
+            RuleMark(xStart: .value("开始", x - 0.28), xEnd: .value("结束", x + 0.28),
+                     y: .value("价格", bar.close))
+                .foregroundStyle(.secondary)
+        } else {
+            RectangleMark(xStart: .value("开始", x - 0.28), xEnd: .value("结束", x + 0.28),
+                          yStart: .value("下沿", min(bar.open, bar.close)),
+                          yEnd: .value("上沿", max(bar.open, bar.close)))
+                .foregroundStyle(direction(bar.close - bar.open))
+        }
+    }
+
+    private func volumeBar(_ bar: StockChartData.Bar, base: Double, top: Double) -> some ChartContent {
+        // One x-axis unit per slot. Leave a gap between adjacent bars.
+        let x = Double(bar.x)
+        return RectangleMark(xStart: .value("开始", x - 0.36), xEnd: .value("结束", x + 0.36),
+                             yStart: .value("基线", base), yEnd: .value("成交量", top))
+            .accessibilityValue(bar.volume.formatted())
+            .foregroundStyle(direction(bar.close - bar.open).opacity(0.55))
+    }
+
     private func inspector(_ bar: StockChartData.Bar) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        let compactVolume = bar.volume.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)))
+        let volume = Text("成交量 \(compactVolume)")
+            .accessibilityLabel("成交量 \(bar.volume.formatted())")
+
+        return Group {
             if period == .intraday {
-                Text("\(bar.time.suffix(5))  价格 \(quotePrice(bar.close, currency: currency))")
-                    .foregroundStyle(.blue)
-                if let average = bar.averagePrice {
-                    Text("均价 \(quotePrice(average, currency: currency))").foregroundStyle(.orange)
+                let time = Text(bar.time.suffix(5)).foregroundStyle(.secondary)
+                let metrics = HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("价格 \(quotePrice(bar.close, currency: currency))")
+                        .foregroundStyle(intradayTint)
+                    Text("均价 \(quotePrice(bar.averagePrice, currency: currency))")
+                        .foregroundStyle(.orange)
+                    volume
+                }
+
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        time
+                        metrics
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        time
+                        metrics
+                    }
                 }
             } else {
-                Text(bar.time).foregroundStyle(.secondary)
-                Text("开 \(quotePrice(bar.open, currency: currency))  收 \(quotePrice(bar.close, currency: currency))")
-                Text("高 \(quotePrice(bar.high, currency: currency))  低 \(quotePrice(bar.low, currency: currency))")
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 3) {
+                    GridRow(alignment: .firstTextBaseline) {
+                        Text(bar.time).foregroundStyle(.secondary)
+                        Text("开 \(quotePrice(bar.open, currency: currency))")
+                        Text("收 \(quotePrice(bar.close, currency: currency))")
+                    }
+                    GridRow(alignment: .firstTextBaseline) {
+                        volume
+                        Text("高 \(quotePrice(bar.high, currency: currency))")
+                        Text("低 \(quotePrice(bar.low, currency: currency))")
+                    }
+                }
             }
         }
         .font(.footnote)
         .accessibilityElement(children: .combine)
-    }
-
-    private var volumePlot: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("成交量").font(.footnote).foregroundStyle(.secondary)
-            Chart(data.bars) { bar in
-                // One x-axis unit per slot. Leave a gap between adjacent bars.
-                let x = Double(bar.x)
-                RectangleMark(xStart: .value("开始", x - 0.36), xEnd: .value("结束", x + 0.36),
-                              yStart: .value("基线", 0.0), yEnd: .value("成交量", bar.volume))
-                    .accessibilityValue(bar.volume.formatted())
-                    .foregroundStyle(direction(bar.close - bar.open).opacity(0.65))
-            }
-            .chartXScale(domain: xDomain)
-            .chartXAxis(.hidden)
-            .chartYAxis(.hidden)
-            .frame(height: 55)
-        }
     }
 
     private var metadata: String {

@@ -62,6 +62,7 @@ import {
   type FundamentalScreeningEvaluation
 } from './lib/fundamental-screening'
 import { watchlistAddedDate } from './shared/watchlist-date'
+import { moveWatchlistStock } from './shared/watchlist-order'
 import { applyAppThemePreference } from './lib/theme'
 import { calculatePortfolioPerformanceReport } from './lib/portfolio-performance'
 import {
@@ -930,15 +931,7 @@ export default function App() {
 
   const reorderWatchlist = useCallback(
     (sourceQuoteId: string, targetQuoteId: string) => {
-      void persist((state) => {
-        const sourceIndex = state.watchlist.findIndex((stock) => stock.quoteId === sourceQuoteId)
-        const targetIndex = state.watchlist.findIndex((stock) => stock.quoteId === targetQuoteId)
-        if (sourceIndex === -1 || targetIndex === -1 || sourceIndex === targetIndex) return state
-        const nextWatchlist = [...state.watchlist]
-        const [movedStock] = nextWatchlist.splice(sourceIndex, 1)
-        nextWatchlist.splice(targetIndex, 0, movedStock)
-        return { ...state, watchlist: nextWatchlist }
-      })
+      void persist((state) => moveWatchlistStock(state, sourceQuoteId, targetQuoteId))
     },
     [persist]
   )
@@ -946,12 +939,8 @@ export default function App() {
   const pinStock = useCallback(
     (quoteId: string) => {
       void persist((state) => {
-        const currentIndex = state.watchlist.findIndex((stock) => stock.quoteId === quoteId)
-        if (currentIndex <= 0) return state
-        const nextWatchlist = [...state.watchlist]
-        const [pinnedStock] = nextWatchlist.splice(currentIndex, 1)
-        nextWatchlist.unshift(pinnedStock)
-        return { ...state, watchlist: nextWatchlist }
+        const first = state.watchlist[0]
+        return first ? moveWatchlistStock(state, quoteId, first.quoteId) : state
       })
     },
     [persist]

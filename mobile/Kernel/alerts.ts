@@ -39,6 +39,7 @@ import type {
 } from '../../src/shared/types'
 
 type AlertStatus = TAlertStatus | TFloatingProfitAlertStatus | 'disabled'
+type AlertDirection = 'up' | 'down'
 
 interface RuleState {
   signature: string
@@ -55,6 +56,7 @@ interface AlertRule {
   title: string
   detail: string
   status: AlertStatus
+  direction?: AlertDirection
   triggeredAt?: string
 }
 
@@ -85,7 +87,8 @@ function showRule(
   quoteId: string,
   title: string,
   detail: string,
-  state: RuleState
+  state: RuleState,
+  direction?: AlertDirection
 ) {
   if (state.status !== 'disabled' && state.status !== 'handled') run.runtime[id] = state
   run.rules.push({
@@ -94,6 +97,7 @@ function showRule(
     title,
     detail,
     status: state.status,
+    direction,
     triggeredAt: state.triggeredAt
   })
 }
@@ -148,7 +152,8 @@ function stockAlerts(run: Evaluation, state: AppState, stock: WatchStock, live?:
         signature,
         status: rule.enabled ? (rule.status ?? 'armed') : 'disabled',
         triggeredAt: rule.enabled ? rule.triggeredAt : undefined
-      }
+      },
+      rule.operator === 'gte' ? 'up' : 'down'
     )
     const event = update && update.triggered.find((item) => item.rule === rule)
     if (event) {
@@ -184,7 +189,13 @@ function stopLossAlert(
     rule.mode === 'fixedCost' ? rule.referencePrice : undefined
   ])
   const previous = previousRule(run, id, signature)
-  const cached = previous?.stopLoss
+  const cachedRule = run.previous[id]?.stopLoss
+  const cached =
+    cachedRule?.mode === rule.mode &&
+    cachedRule.resetId === rule.resetId &&
+    cachedRule.startedAt === rule.startedAt
+      ? cachedRule
+      : undefined
   const merged: StopLossRule =
     cached && rule.mode !== 'fixedCost'
       ? {
@@ -215,12 +226,20 @@ function stopLossAlert(
     status === 'triggered' ? (previous?.triggeredAt ?? run.now.toISOString()) : undefined
   const label = STOP_LOSS_LABELS[rule.mode]
   const price = formatStockAlertValue('price', snapshot.stopPrice, currency)
-  showRule(run, id, stock.quoteId, label, '≤ ' + price, {
-    signature,
-    status,
-    triggeredAt,
-    stopLoss: watched.stopLoss
-  })
+  showRule(
+    run,
+    id,
+    stock.quoteId,
+    label,
+    '≤ ' + price,
+    {
+      signature,
+      status,
+      triggeredAt,
+      stopLoss: watched.stopLoss
+    },
+    'down'
+  )
   if (snapshot.reached && previous?.status !== 'triggered' && snapshot.latest !== null) {
     notify(
       run,
@@ -295,11 +314,19 @@ function tBatchAlerts(
         const label =
           batchTitle + ' · ' + (side === 'buy' ? '买入' : '卖出') + '第 ' + (index + 1) + ' 档'
         const price = target === null ? '待计算' : formatStockAlertValue('price', target, currency)
-        showRule(run, id, stock.quoteId, label, price + ' · ' + level.quantity + ' 股', {
-          signature,
-          status,
-          triggeredAt: level.triggeredAt
-        })
+        showRule(
+          run,
+          id,
+          stock.quoteId,
+          label,
+          price + ' · ' + level.quantity + ' 股',
+          {
+            signature,
+            status,
+            triggeredAt: level.triggeredAt
+          },
+          side === 'buy' ? 'down' : 'up'
+        )
         if (
           latest != null &&
           target !== null &&

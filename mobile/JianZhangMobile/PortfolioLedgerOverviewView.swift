@@ -20,7 +20,7 @@ struct PortfolioLedgerOverviewView: View {
                 if rows.isEmpty {
                     ContentUnavailableView("暂无交易流水", systemImage: "list.bullet.rectangle")
                 } else {
-                    let stocks = filterOptions(rows, id: \.quoteId, name: \.stockIdentity)
+                    let stocks = stockFilterOptions(rows)
                     let accounts = filterOptions(rows, id: \.accountId, name: \.accountName)
                     let filtered = rows.filter {
                         (stockFilter == nil || $0.quoteId == stockFilter) &&
@@ -69,6 +69,15 @@ struct PortfolioLedgerOverviewView: View {
         .onChange(of: stockFilter) { _, _ in limit = 50 }
         .onChange(of: accountFilter) { _, _ in limit = 50 }
         .task(id: Request(ledger: store.ledgerRevision, retry: retry)) { await load() }
+    }
+
+    private func stockFilterOptions(_ rows: [PortfolioLedgerRow]) -> [(id: String, name: String)] {
+        // The kernel returns rows newest first, using the actual instant across markets.
+        var seen: Set<String> = []
+        return (rows.filter { $0.isTrade == true } + rows).compactMap { row in
+            guard seen.insert(row.quoteId).inserted else { return nil }
+            return (id: row.quoteId, name: row.stockIdentity)
+        }
     }
 
     private func filterOptions(

@@ -20,19 +20,19 @@ actor PortfolioKernel {
     }
 
     func evaluate(_ ledger: String, quotes: [MarketQuote], pending: [MobileLedgerChange] = [],
-                  alertState: String = "{}", freshQuoteIds: Set<String> = []) throws -> Portfolio {
+                  alertState: String = "{}", freshQuoteIds: Set<String> = [],
+                  watchlistOrder: WatchlistOrder? = nil) throws -> Portfolio {
         let quoteJson = String(decoding: try JSONEncoder().encode(quotes), as: UTF8.self)
         let pendingJson = String(decoding: try JSONEncoder().encode(pending), as: UTF8.self)
         let result = try string("calculate", arguments: [
-            ledger, quoteJson, pendingJson, alertState, Array(freshQuoteIds)
+            ledger, quoteJson, pendingJson, alertState, Array(freshQuoteIds), try encoded(watchlistOrder)
         ])
         return try JSONDecoder().decode(Portfolio.self, from: Data(result.utf8))
     }
 
-    func prepareTrade(_ draftJson: String, ledger: String,
-                      pending: [MobileLedgerChange]) throws -> MobileLedgerChange {
-        let pendingJson = String(decoding: try JSONEncoder().encode(pending), as: UTF8.self)
-        let result = try string("queueTrade", arguments: [ledger, pendingJson, draftJson])
+    func prepareTrade(_ draftJson: String, ledger: String, pending: [MobileLedgerChange],
+                      quotes: [MarketQuote]) throws -> MobileLedgerChange {
+        let result = try string("queueTrade", arguments: [ledger, try encoded(pending), draftJson, try encoded(quotes)])
         return try JSONDecoder().decode(MobileLedgerChange.self, from: Data(result.utf8))
     }
 
@@ -55,6 +55,14 @@ actor PortfolioKernel {
 
     func readMarketIndexSelection(_ data: Data, gistID: String) throws -> MarketIndexSelection? {
         try decoded("readMarketIndexSelection", arguments: [String(decoding: data, as: UTF8.self), gistID])
+    }
+
+    func readWatchlistOrder(_ data: Data, gistID: String) throws -> WatchlistOrder? {
+        try decoded("readWatchlistOrder", arguments: [String(decoding: data, as: UTF8.self), gistID])
+    }
+
+    func orderWatchlistIds(_ current: [String], requested: [String]) throws -> [String] {
+        try decoded("orderWatchlistIds", arguments: [current, requested])
     }
 
     func readMarketDistribution(_ data: Data) throws -> MarketDistributionSummary {
@@ -228,8 +236,19 @@ struct Portfolio: Decodable {
     let hasTradingFeeSettings: Bool
     let marketIndexIds: [String]?
     let marketIndexChangedAt: Int64?
+    let watchlistOrderChangedAt: Int64?
     let acknowledgedTradeIDs: [String]
     let tradeConflicts: [TradeConflict]
+
+    var triggeredAlertDirections: [String: Set<MarketAlertRule.Direction>] {
+        var directions: [String: Set<MarketAlertRule.Direction>] = [:]
+        for rule in alertRules {
+            if let direction = rule.triggeredDirection {
+                directions[rule.quoteId, default: []].insert(direction)
+            }
+        }
+        return directions
+    }
 
     var holdings: [Stock] {
         stocks.filter(\.hasPosition).sorted { a, b in
@@ -267,6 +286,7 @@ struct Portfolio: Decodable {
             let quantity: Double
             let cost: Double?
             let currency: String
+            let holdingDays: Int?
         }
 
         let quoteId: String
@@ -279,8 +299,14 @@ struct Portfolio: Decodable {
         let quote: MarketQuote?
         let quoteStatus: QuoteStatus
         let metrics: Metrics?
+        let tradeRecordCount: Int
+        let hasBatchHistory: Bool
+        let closedProfit: Double?
         let tradeAccounts: [TradeAccount]
         let tBatches: [TBatch]
+        var profitAlertSupported: Bool? = nil
+        var alertConditions: [AlertCondition]? = nil
+        var stopLossRule: AlertStopLossRule? = nil
 
         var id: String { quoteId }
         var refreshGroup: QuoteRefreshGroup { isPriority ? .priority : .regular }
@@ -311,6 +337,7 @@ struct Portfolio: Decodable {
         let floatingProfit: Double?
         let canSettle: Bool
         let settlementProfit: Double
+        let alertSettings: BatchAlertSettings?
         let buyLevels: [Level]
         let sellLevels: [Level]
 
@@ -382,11 +409,16 @@ struct Portfolio: Decodable {
     }
 
     struct Metrics: Decodable {
+        let marketValue: Double?
+        let cnyMarketValue: Double?
         let holdingCost: Double?
         let todayProfit: Double?
+        let todayProfitPercent: Double?
         let totalProfit: Double?
+        let profitPercent: Double?
         let cnyTodayProfit: Double?
         let cnyTotalProfit: Double?
+        let cnyProfitPercent: Double?
     }
 }
 

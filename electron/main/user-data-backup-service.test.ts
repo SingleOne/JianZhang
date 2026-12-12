@@ -90,7 +90,7 @@ describe('UserDataBackupService', () => {
     expect(legacy.mobileResearch).toBeUndefined()
     const research: MobileResearchSnapshot = {
       schemaVersion: 1,
-      scan: {
+      fundamental: {
         date: '2026-10-15',
         generatedAt: '2026-10-15T09:00:00.000Z',
         rows: []
@@ -112,7 +112,7 @@ describe('UserDataBackupService', () => {
         replaceAiApiKeys: () => undefined
       })
     }
-    restore(document)
+    restore({ ...document, mobileResearch: { ...research, scan: research.fundamental } })
     expect(destination.create(state(), '20.9.4', {}).mobileResearch).toEqual(research)
     expect(source.createArchive(state(), '20.9.4', {}).metadata).toEqual(metadata)
     restore(legacy)

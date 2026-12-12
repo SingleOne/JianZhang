@@ -840,6 +840,10 @@ function splitPerformanceCycles(
   })
 }
 
+export function hasClosedPortfolioPerformanceCycle(account: TTradingAccount): boolean {
+  return splitPerformanceCycles(account).some((cycle) => cycle.includedInCumulative)
+}
+
 export function performanceCycleDateKey(value: string, market: StockMarket): string {
   // Without an offset, ledger timestamps already use the security's market-local date.
   return /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)

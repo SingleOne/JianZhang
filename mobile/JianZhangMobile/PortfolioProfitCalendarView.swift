@@ -77,6 +77,7 @@ struct PortfolioProfitCalendarView: View {
                 if let failure {
                     Text(failure).font(.footnote).foregroundStyle(.secondary)
                     Button("重试") { retry += 1 }
+                        .disabled(completed != request)
                 }
             }
 
@@ -98,7 +99,7 @@ struct PortfolioProfitCalendarView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("刷新收益日历", systemImage: "arrow.clockwise") { retry += 1 }
+                RefreshIconButton(title: "刷新收益日历", refreshing: completed != request) { retry += 1 }
             }
         }
         .task(id: request) { await load(request) }

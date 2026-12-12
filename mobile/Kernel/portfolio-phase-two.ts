@@ -24,6 +24,11 @@ import type {
   StockQuote
 } from '../../src/shared/types'
 import { activePortfolioLedgerEntries } from '../../src/lib/portfolio-ledger'
+import {
+  calculatePortfolioPerformanceReport,
+  hasClosedPortfolioPerformanceCycle
+} from '../../src/lib/portfolio-performance'
+import { getStockTBatches } from '../../src/shared/stock-t-batches'
 import { positionRecordLedgerEntries } from '../../src/lib/position-ledger'
 import {
   calculatePortfolioDailyProfits,
@@ -88,6 +93,46 @@ export function marketTurnoverHistory(
     source,
     new Date(asOf)
   )
+}
+
+export function summarizeStockLedgers(state: AppState) {
+  const history = new Map(
+    state.watchlist.map((stock) => {
+      const book = state.stockTradingBooks[stock.quoteId]
+      const accounts = listStockAccountBooks(book)
+      return [
+        stock.quoteId,
+        {
+          tradeRecordCount: accounts.reduce(
+            (total, account) =>
+              total +
+              activePortfolioLedgerEntries(account).filter(({ kind }) => kind === 'trade').length,
+            0
+          ),
+          hasBatchHistory: getStockTBatches(book).some(({ settlement }) => Boolean(settlement))
+        }
+      ] as const
+    })
+  )
+  const closed = state.watchlist.filter(
+    (stock) =>
+      !(stock.position && stock.position.quantity > 0) &&
+      listStockAccountBooks(state.stockTradingBooks[stock.quoteId]).some(
+        hasClosedPortfolioPerformanceCycle
+      )
+  )
+  const report = calculatePortfolioPerformanceReport(
+    closed,
+    [],
+    state.stockTradingBooks,
+    state.settings.exchangeRates,
+    state.portfolioPerformanceAdjustments,
+    state.securitiesAccounts
+  )
+  const closedProfit = new Map(
+    report.stockRows.map((row) => [row.id, row.cumulative.cny.totalProfit])
+  )
+  return { history, closedProfit }
 }
 
 function ledgerFields(entry: Exclude<PortfolioLedgerEntry, { kind: 'reversal' }>) {
@@ -174,6 +219,7 @@ export function portfolioLedgerEntries(state: AppState) {
                 currencyForMarket(market),
               market,
               occurredAt: entry.occurredAt,
+              isTrade: entry.kind === 'trade' && entry.record.origin !== 'opening-balance',
               note: entry.note ?? (entry.kind === 'trade' ? entry.record.note : undefined),
               boundary: boundaries.get(entry.id),
               ...ledgerFields(entry)

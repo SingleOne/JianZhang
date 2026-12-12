@@ -9,14 +9,16 @@ final class PortfolioStore {
     let eastmoney: EastmoneyVerification
     let liveActivity = MarketLiveActivity()
     private static let quoteSettingsKey = "quoteRefreshSettings"
+    private static let marketOverviewKey = "marketOverviewSnapshot"
+    private static let marketIndexQuotesKey = "marketIndexQuotes"
 
-    private struct QuoteFlight {
-        let task: Task<Void, Never>
+    private struct QuoteFlight<Value: Sendable> {
+        let task: Task<Value, Never>
         let automatic: Bool
     }
 
-    @ObservationIgnored private var quoteFlight: QuoteFlight?
-    @ObservationIgnored private var marketFlight: Task<Void, Never>?
+    @ObservationIgnored private var quoteFlight: QuoteFlight<Void>?
+    @ObservationIgnored private var marketFlight: QuoteFlight<Bool>?
     @ObservationIgnored private var requestedMarketIndexIDs: [String] = []
     private(set) var marketIndexCatalog: MarketIndexCatalog?
     private(set) var marketIndexSelectionError: String?
@@ -33,9 +35,17 @@ final class PortfolioStore {
         let selected = Set(selectedMarketIndexIDs)
         return marketIndexCatalog?.options.filter { selected.contains($0.id) }.map(\.quoteTarget) ?? []
     }
-    private(set) var marketQuotes: [String: MarketQuote] = [:]
+    private(set) var marketQuotes = UserDefaults.standard.data(forKey: marketIndexQuotesKey).flatMap {
+        try? JSONDecoder().decode([String: MarketQuote].self, from: $0)
+    } ?? [:]
     private(set) var marketQuoteError: String?
+    private(set) var marketQuotesClosed = false
     private(set) var refreshingMarketQuotes = false
+    private(set) var refreshingPortfolioQuotes = false
+    private(set) var synchronizingLedger = false
+    private(set) var marketOverview = UserDefaults.standard.data(forKey: marketOverviewKey).flatMap {
+        try? JSONDecoder().decode(MarketOverviewSnapshot.self, from: $0)
+    } ?? MarketOverviewSnapshot()
     private var localQuoteSettings = UserDefaults.standard.data(forKey: quoteSettingsKey).flatMap {
         try? JSONDecoder().decode(QuoteRefreshSettings.self, from: $0).normalized
     }
@@ -45,6 +55,8 @@ final class PortfolioStore {
         var ledger: String
         var research: String?
         var marketIndexSelection: MarketIndexSelection?
+        var watchlistOrder: WatchlistOrder?
+        var pendingWatchlistOrder: WatchlistOrder?
         var tag: String?
         var quotes: [MarketQuote]
         var pendingTrades: [MobileLedgerChange]?
@@ -102,10 +114,33 @@ final class PortfolioStore {
     }
 
     var alertHistory: [MarketAlertEvent] { snapshot?.alertHistory ?? [] }
+    var unreadAlertCount: Int { alertHistory.filter { !$0.isRead }.count }
+
+    func markAlertRead(_ id: String) async throws {
+        try await lockLedger()
+        defer { isRefreshing = false }
+        guard var snapshot, var history = snapshot.alertHistory,
+              let index = history.firstIndex(where: { $0.id == id }), !history[index].isRead else { return }
+        history[index].readAt = Date()
+        snapshot.alertHistory = history
+        try save(snapshot)
+        self.snapshot = snapshot
+    }
+
+    func clearAlertHistory(quoteId: String?) async throws {
+        try await lockLedger()
+        defer { isRefreshing = false }
+        guard var snapshot, let history = snapshot.alertHistory else { return }
+        snapshot.alertHistory = quoteId.map { id in history.filter { $0.quoteId != id } } ?? []
+        try save(snapshot)
+        self.snapshot = snapshot
+    }
+
     var configuredGist: String { credentials?.gistID ?? "" }
     var isSignedInToGitHub: Bool { connection.account != nil }
     var gitHubLogin: String? { connection.account?.login }
     var ledgerSyncError: String? { ledgerError }
+    var hasPendingWatchlistOrder: Bool { snapshot?.pendingWatchlistOrder != nil }
     var pendingTrades: [MobileLedgerChange] { snapshot?.pendingTrades ?? [] }
     var publishedTradeCount: Int {
         let published = Set(snapshot?.publishedTradeIDs ?? [])
@@ -144,7 +179,7 @@ final class PortfolioStore {
             throw MobileError.message("请先登录 GitHub，再读取账本")
         }
         let existing = snapshot?.gistID == configuration.gistID ? snapshot : nil
-        if existing == nil && !pendingTrades.isEmpty {
+        if existing == nil && (!pendingTrades.isEmpty || hasPendingWatchlistOrder) {
             throw MobileError.message("当前 Gist 仍有待同步变更")
         }
         guard let result = try await GistBackup(kernel: kernel).download(
@@ -157,6 +192,7 @@ final class PortfolioStore {
         updated.ledger = result.ledger
         updated.research = result.research
         updated.marketIndexSelection = result.marketIndexSelection
+        updated.watchlistOrder = result.watchlistOrder
         updated.tag = result.tag
         var connected = connection
         connected.credentials = configuration
@@ -181,16 +217,35 @@ final class PortfolioStore {
         try await quoteClient.stockFundsFlow(quoteId, kernel: kernel)
     }
 
-    func marketDistribution() async throws -> MarketDistributionSummary {
-        try await quoteClient.marketDistribution(kernel: kernel)
+    func isMarketOverviewOpen() async throws -> Bool {
+        try await isChartMarketOpen("1.000002")
     }
 
-    func marketTurnoverHistory() async throws -> MarketTurnoverHistory {
-        try await quoteClient.marketTurnoverHistory(kernel: kernel)
+    func refreshMarketDistribution() async throws {
+        let value = try await quoteClient.marketDistribution(kernel: kernel)
+        try cacheMarketOverview(value, at: \.distribution, tradingDate: \.tradingDate)
     }
 
-    func marketFunds() async throws -> MarketFundsSummary {
-        try await quoteClient.marketFunds(kernel: kernel)
+    func refreshMarketTurnoverHistory() async throws {
+        let value = try await quoteClient.marketTurnoverHistory(kernel: kernel)
+        try cacheMarketOverview(value, at: \.turnover) { $0.points.last?.date ?? "" }
+    }
+
+    func refreshMarketFunds() async throws {
+        let value = try await quoteClient.marketFunds(kernel: kernel)
+        try cacheMarketOverview(value, at: \.funds, tradingDate: \.tradingDate)
+    }
+
+    private func cacheMarketOverview<Value>(
+        _ value: Value, at keyPath: WritableKeyPath<MarketOverviewSnapshot, Value?>,
+        tradingDate: (Value) -> String
+    ) throws {
+        try Task.checkCancellation()
+        if let previous = marketOverview[keyPath: keyPath], tradingDate(value) < tradingDate(previous) { return }
+        marketOverview[keyPath: keyPath] = value
+        if let data = try? JSONEncoder().encode(marketOverview) {
+            UserDefaults.standard.set(data, forKey: Self.marketOverviewKey)
+        }
     }
 
     func portfolioLedgerEntries() async throws -> [PortfolioLedgerRow] {
@@ -239,6 +294,22 @@ final class PortfolioStore {
         try await record(MobileWatchlistAdd(stock))
     }
 
+    func saveWatchlistOrder(_ requested: [String]) async throws {
+        try await lockLedger()
+        defer { isRefreshing = false }
+        guard var snapshot, let portfolio else { return }
+        let current = portfolio.stocks.map(\.id)
+        let ordered = try await kernel.orderWatchlistIds(current, requested: requested)
+        guard ordered != current else { return }
+        let revision = max(portfolio.watchlistOrderChangedAt ?? 0, snapshot.watchlistOrder?.updatedAt ?? 0,
+                           snapshot.pendingWatchlistOrder?.updatedAt ?? 0)
+        snapshot.pendingWatchlistOrder = WatchlistOrder(
+            gistId: snapshot.gistID, quoteIds: ordered,
+            updatedAt: max(Int64(Date().timeIntervalSince1970 * 1000), revision + 1)
+        )
+        try await apply(snapshot)
+    }
+
     func searchPreviewQuote(_ stock: StockSearchResult) async throws -> MarketQuote? {
         let target = MarketQuoteTarget(quoteId: stock.id, code: stock.code, name: stock.name, market: stock.market)
         return try await quoteClient.fetch([target], kernel: kernel).first
@@ -280,40 +351,90 @@ final class PortfolioStore {
         self.snapshot = snapshot
     }
 
-    func refreshMarketIndices() async {
-        await loadMarketIndexCatalog()
-        while let marketFlight {
-            await marketFlight.value
-            if !Task.isCancelled, marketIndices.map(\.id) != requestedMarketIndexIDs { continue }
-            return
+    func runAutomaticMarketIndices(interval: Double) async {
+        var delay = interval
+        while !Task.isCancelled {
+            do {
+                try await Task.sleep(for: .seconds(delay))
+            } catch {
+                return
+            }
+            let refreshed = await refreshMarketIndices(automatic: true)
+            delay = refreshed ? interval : max(interval, 30)
         }
-        guard !Task.isCancelled, marketIndexCatalog != nil else { return }
+    }
+
+    @discardableResult
+    func refreshMarketIndices(automatic: Bool) async -> Bool {
+        await loadMarketIndexCatalog()
+        while let flight = marketFlight {
+            let refreshed = await flight.task.value
+            let selectionChanged = marketIndices.map(\.id) != requestedMarketIndexIDs
+            let needsFullRefresh = !automatic && flight.automatic
+            guard !Task.isCancelled, selectionChanged || needsFullRefresh else { return refreshed }
+        }
+        guard !Task.isCancelled, marketIndexCatalog != nil else { return false }
         let indices = marketIndices
         requestedMarketIndexIDs = indices.map(\.id)
-        marketQuoteError = nil
-        guard !indices.isEmpty else { return }
+        guard !indices.isEmpty else {
+            marketQuotesClosed = false
+            marketQuoteError = nil
+            return false
+        }
+
         let task = Task {
             defer {
                 refreshingMarketQuotes = false
                 marketFlight = nil
             }
-            refreshingMarketQuotes = true
-            do {
-                let quotes = try await quoteClient.fetch(indices, kernel: kernel)
-                for quote in quotes {
-                    if let previous = parseQuoteDate(marketQuotes[quote.quoteId]?.dataAt),
-                       !(parseQuoteDate(quote.dataAt).map { $0 >= previous } ?? false) {
-                        continue
-                    }
-                    marketQuotes[quote.quoteId] = quote
-                }
-                marketQuoteError = nil
-            } catch {
-                marketQuoteError = error.localizedDescription
-            }
+            return await fetchMarketIndices(indices, automatic: automatic)
         }
-        marketFlight = task
-        await task.value
+        marketFlight = QuoteFlight(task: task, automatic: automatic)
+        return await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    private func fetchMarketIndices(_ indices: [MarketQuoteTarget], automatic: Bool) async -> Bool {
+        do {
+            var targets = indices
+            if automatic {
+                let open = try await kernel.marketOpenQuoteIds(
+                    indices.map(\.id), calendar: portfolio?.quoteMarketCalendar ?? "{}"
+                )
+                try Task.checkCancellation()
+                marketQuotesClosed = open.isEmpty
+                guard !open.isEmpty else {
+                    marketQuoteError = nil
+                    return false
+                }
+                targets.removeAll { !open.contains($0.id) }
+            }
+            try Task.checkCancellation()
+            refreshingMarketQuotes = true
+            let quotes = try await quoteClient.fetch(targets, kernel: kernel)
+            try Task.checkCancellation()
+
+            var updated = marketQuotes
+            for quote in quotes {
+                if let previous = parseQuoteDate(updated[quote.quoteId]?.dataAt),
+                   !(parseQuoteDate(quote.dataAt).map { $0 >= previous } ?? false) {
+                    continue
+                }
+                updated[quote.quoteId] = quote
+            }
+            marketQuotes = updated
+            if let data = try? JSONEncoder().encode(updated) {
+                UserDefaults.standard.set(data, forKey: Self.marketIndexQuotesKey)
+            }
+            marketQuoteError = nil
+            return true
+        } catch {
+            if !Task.isCancelled { marketQuoteError = error.localizedDescription }
+            return false
+        }
     }
 
     func stockChart(_ request: StockChartRequest) async throws -> StockChartData {
@@ -333,13 +454,35 @@ final class PortfolioStore {
         return try await kernel.stockLedger(snapshot.ledger, pending: pendingTrades, quoteId: quoteId)
     }
 
+    func setWatchlistPriority(_ quoteId: String, isPriority: Bool) async throws {
+        try await lockLedger()
+        defer { isRefreshing = false }
+        guard let stock = portfolio?.stocks.first(where: { $0.id == quoteId }) else {
+            throw MobileError.message("股票已移出自选")
+        }
+        guard !stock.hasPosition, stock.isPriority != isPriority else { return }
+        try await appendLedgerChange(MobileWatchlistPriority(quoteId: quoteId, isPriority: isPriority))
+    }
+
+    func saveAlertEdit(_ edit: MobileAlertEdit) async throws {
+        try await lockLedger()
+        defer { isRefreshing = false }
+        try await appendLedgerChange(edit)
+    }
+
     func record<Draft: Encodable>(_ draft: Draft) async throws {
-        guard var snapshot, !isRefreshing else { throw MobileError.message("账本正在更新，请重试") }
+        guard snapshot != nil, !isRefreshing else { throw MobileError.message("账本正在更新，请重试") }
         isRefreshing = true
         defer { isRefreshing = false }
+        try await appendLedgerChange(draft)
+    }
+
+    private func appendLedgerChange<Draft: Encodable>(_ draft: Draft) async throws {
+        guard var snapshot else { throw MobileError.message("请先同步账本") }
         let previous = snapshot.pendingTrades ?? []
         let json = String(decoding: try JSONEncoder().encode(draft), as: UTF8.self)
-        let entry = try await kernel.prepareTrade(json, ledger: snapshot.ledger, pending: previous)
+        let entry = try await kernel.prepareTrade(json, ledger: snapshot.ledger, pending: previous,
+                                                  quotes: snapshot.quotes)
         snapshot.pendingTrades = previous + [entry]
         if snapshot.deviceID == nil { snapshot.deviceID = UUID().uuidString.lowercased() }
         try await apply(snapshot)
@@ -376,8 +519,24 @@ final class PortfolioStore {
         updated.ledger = result.ledger
         updated.research = result.research
         updated.marketIndexSelection = result.marketIndexSelection
+        updated.watchlistOrder = result.watchlistOrder
         updated.tag = result.tag
         try await apply(updated)
+    }
+
+    private func publishWatchlistOrder(_ credentials: GistCredentials, account: GitHubAccount) async throws {
+        guard var snapshot, snapshot.gistID == credentials.gistID, let order = snapshot.pendingWatchlistOrder else {
+            return
+        }
+        let remoteRevision = max(portfolio?.watchlistOrderChangedAt ?? 0, snapshot.watchlistOrder?.updatedAt ?? 0)
+        if order.updatedAt > remoteRevision {
+            try await GistBackup(kernel: kernel).uploadWatchlistOrder(order, credentials: credentials, account: account)
+            snapshot.watchlistOrder = order
+            snapshot.tag = nil
+        }
+        snapshot.pendingWatchlistOrder = nil
+        try save(snapshot)
+        self.snapshot = snapshot
     }
 
     func synchronizeLedger(ignoreTag: Bool = false) async {
@@ -392,9 +551,12 @@ final class PortfolioStore {
             ledgerError = "请登录 GitHub 后同步账本"
             return
         }
+        synchronizingLedger = true
+        defer { synchronizingLedger = false }
         do {
             try await refreshLedger(credentials, account: account, ignoreTag: ignoreTag)
             try Task.checkCancellation()
+            try await publishWatchlistOrder(credentials, account: account)
             ledgerError = nil
         } catch {
             if !Task.isCancelled { ledgerError = "账本同步失败。\(error.localizedDescription)" }
@@ -473,6 +635,8 @@ final class PortfolioStore {
                 guard !stocks.isEmpty else { return }
             }
             try Task.checkCancellation()
+            refreshingPortfolioQuotes = true
+            defer { refreshingPortfolioQuotes = false }
             let fresh = try await quoteClient.fetch(stocks, kernel: kernel)
             try await mergeQuotes(fresh, gistID: gistID)
             guard snapshot?.gistID == gistID else { return }
@@ -529,9 +693,11 @@ final class PortfolioStore {
 
     private func apply(_ next: Snapshot, freshQuoteIds: Set<String> = []) async throws {
         var updated = next
+        let order = [next.watchlistOrder, next.pendingWatchlistOrder].compactMap { $0 }
+            .max { $0.updatedAt < $1.updatedAt }
         let display = try await kernel.evaluate(
             next.ledger, quotes: next.quotes, pending: next.pendingTrades ?? [],
-            alertState: next.alertState ?? "{}", freshQuoteIds: freshQuoteIds
+            alertState: next.alertState ?? "{}", freshQuoteIds: freshQuoteIds, watchlistOrder: order
         )
         updated.alertState = display.alertState
         let priorEvents = next.alertHistory ?? []

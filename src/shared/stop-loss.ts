@@ -86,7 +86,8 @@ export function createStopLossRule(
   mode: StopLossRule['mode'],
   percent: number,
   now = new Date(),
-  calendar?: MarketCalendarDates
+  calendar?: MarketCalendarDates,
+  resetId?: string
 ): StopLossRule | undefined {
   if (!((stock.position?.quantity ?? 0) > 0)) return undefined
   if (mode === 'fixedCost')
@@ -94,7 +95,7 @@ export function createStopLossRule(
       mode,
       percent,
       referencePrice: stock.position!.cost,
-      resetId: crypto.randomUUID()
+      resetId: resetId ?? crypto.randomUUID()
     })
   if (!usableQuote(quote, now, calendar) || quote?.quoteId !== stock.quoteId) return undefined
   const referencePrice = mode === 'trailingHigh' ? quote.latest : quote.previousClose
@@ -104,7 +105,7 @@ export function createStopLossRule(
     mode,
     percent,
     referencePrice,
-    resetId: crypto.randomUUID(),
+    resetId: resetId ?? crypto.randomUUID(),
     ...(mode === 'trailingHigh'
       ? { startedAt: now.toISOString() }
       : { quoteDate: marketDateKey(new Date(quote.dataAt!), marketFromQuoteId(stock.quoteId)) })

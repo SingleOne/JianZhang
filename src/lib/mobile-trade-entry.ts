@@ -14,6 +14,7 @@ import {
   withLedgerTradeRecords,
   type AppState,
   type SearchResult,
+  type StockQuote,
   type StockTradingBook,
   type TradeLedgerEntry,
   type TTrade,
@@ -37,6 +38,7 @@ import {
   toStockTradingBook
 } from './stock-t-trading'
 import { handleTriggeredTPlanAlertsForTrade } from './t-alerts'
+import { applyAlertEdit, prepareAlertEdit, type MobileAlertEdit } from './mobile-alert-edit'
 import {
   calculateTBatchMetrics,
   createTPlanLevelsFromDefaults,
@@ -92,11 +94,23 @@ export type MobileWatchlistAdd = Pick<MobileTradeDraft, 'id' | 'quoteId' | 'reco
   stock: Pick<SearchResult, 'quoteId' | 'code' | 'name' | 'instrumentType'>
 }
 
-export type MobileLedgerDraft = MobileTradeDraft | LedgerActionDraft | MobileWatchlistAdd
+export type MobileWatchlistPriority = Pick<MobileTradeDraft, 'id' | 'quoteId' | 'recordedAt'> & {
+  action: 'watchlist-priority'
+  isPriority: boolean
+}
+
+export type MobileLedgerDraft =
+  | MobileTradeDraft
+  | LedgerActionDraft
+  | MobileWatchlistAdd
+  | MobileWatchlistPriority
+  | MobileAlertEdit
 export type MobileLedgerChange =
   | MobileTrade
   | (LedgerActionDraft & { baseFingerprint: string })
   | MobileWatchlistAdd
+  | MobileWatchlistPriority
+  | MobileAlertEdit
 
 export interface MobileTradeConflict {
   id: string
@@ -107,6 +121,7 @@ export interface MobileTradeConflict {
 export interface MobileTradeImportResult {
   imported: number
   marketIndexSettingsUpdated?: boolean
+  watchlistOrderUpdated?: boolean
   alreadyRecorded: number
   conflicts: MobileTradeConflict[]
 }
@@ -193,9 +208,14 @@ export function mobileTradeQuantityLocked(trade: TTrade) {
   return Boolean(trade.splitSource) || getTradeAllocations(trade).length > 1
 }
 
-export function prepareMobileTrade(state: AppState, draft: MobileLedgerDraft): MobileLedgerChange {
+export function prepareMobileTrade(
+  state: AppState,
+  draft: MobileLedgerDraft,
+  quotes: readonly StockQuote[] = []
+): MobileLedgerChange {
   validateChange(draft)
-  if (draft.action === 'watchlist-add') return draft
+  if (draft.action === 'alert-edit') return prepareAlertEdit(state, draft, quotes)
+  if (draft.action === 'watchlist-add' || draft.action === 'watchlist-priority') return draft
   const book = toStockTradingBook(state.stockTradingBooks[draft.quoteId], draft.quoteId)
   const baseFingerprint = fingerprint(book)
   if (draft.action) return { ...draft, baseFingerprint }
@@ -355,6 +375,19 @@ export function applyMobileTrade(state: AppState, input: MobileLedgerChange): Ap
   if (input.action === 'watchlist-add') return applyMobileWatchlistAdd(state, input)
   const stock = state.watchlist.find((item) => item.quoteId === input.quoteId)
   if (!stock) throw new Error('股票已移出自选')
+  if (input.action === 'alert-edit') {
+    const next = applyAlertEdit(state, stock, input)
+    return { ...next, mobileTradeReceipts: [...(next.mobileTradeReceipts ?? []), input.id] }
+  }
+  if (input.action === 'watchlist-priority') {
+    if (typeof input.isPriority !== 'boolean') throw new Error('手机重点关注设置无效')
+    const isPriority = Boolean(stock.position || input.isPriority)
+    return {
+      ...state,
+      watchlist: state.watchlist.map((item) => (item === stock ? { ...item, isPriority } : item)),
+      mobileTradeReceipts: [...(state.mobileTradeReceipts ?? []), input.id]
+    }
+  }
   const book = toStockTradingBook(state.stockTradingBooks[input.quoteId], input.quoteId)
   if (fingerprint(book) !== input.baseFingerprint) throw new Error('桌面账本已变化，请核对成交')
   const nextBook = input.action

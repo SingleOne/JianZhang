@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MARKET_INDEX_SETTINGS_FILE } from '../../src/shared/market-index-sync'
+import { WATCHLIST_ORDER_FILE } from '../../src/shared/watchlist-order'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   decryptGitHubGistBackup,
@@ -274,7 +275,7 @@ describe('GistSyncService', () => {
     expect(api.getGist()?.files[journal].content).toBe('encrypted-journal')
   })
 
-  it('downloads new watchlist additions before legacy mobile trades', async () => {
+  it('downloads watchlist additions before trades and priority changes', async () => {
     const api = installGitHubApi()
     const service = new GistSyncService(temporaryDirectory(), 'client-id')
     await completeAuthorization(service)
@@ -305,6 +306,23 @@ describe('GistSyncService', () => {
       recordedAt,
       stock: { quoteId, code: '600000', name: '浦发银行', instrumentType: 'stock' }
     }
+    const priority = {
+      action: 'watchlist-priority',
+      id: '00000000-1111-2222-3333-000000000013',
+      quoteId,
+      recordedAt,
+      isPriority: true
+    }
+    const alertEdit = {
+      action: 'alert-edit',
+      id: '00000000-1111-2222-3333-000000000014',
+      quoteId,
+      recordedAt,
+      change: {
+        kind: 'condition',
+        condition: { id: 'rule-1', metric: 'price', operator: 'gte', target: 12, enabled: true }
+      }
+    }
     const gistId = 'gist-1'
     api.writeMobileJournal(
       'jianzhang-mobile-trades-00000000-1111-2222-3333-000000000001.json',
@@ -316,12 +334,21 @@ describe('GistSyncService', () => {
     api.writeMobileJournal(
       'jianzhang-mobile-trades-00000000-1111-2222-3333-000000000002.json',
       await encryptGitHubGistBackup(
-        JSON.stringify({ version: 1, gistId, trades: [], watchlistAdds: [add] }),
+        JSON.stringify({
+          version: 1,
+          gistId,
+          trades: [],
+          watchlistAdds: [add],
+          watchlistPriorities: [priority],
+          alertEdits: [alertEdit]
+        }),
         'sync-password'
       )
     )
 
-    await expect(service.downloadMobileChanges()).resolves.toMatchObject({ trades: [add, trade] })
+    await expect(service.downloadMobileChanges()).resolves.toMatchObject({
+      trades: [add, trade, priority, alertEdit]
+    })
   })
 
   it('merges encrypted mobile index preferences and keeps the backup baseline independent', async () => {
@@ -370,6 +397,48 @@ describe('GistSyncService', () => {
     expect(JSON.parse(recovered.content)).toEqual(newerDesktop)
     await expect(service.assertRestoreVersion(recovered.version)).resolves.toBeUndefined()
     await expect(service.downloadMobileChanges()).resolves.toMatchObject({ trades: [] })
+  })
+
+  it('restores encrypted mobile watchlist order and preserves newer desktop ordering', async () => {
+    const api = installGitHubApi()
+    const service = new GistSyncService(temporaryDirectory(), 'client-id')
+    await completeAuthorization(service)
+    await service.refreshGist()
+    await service.saveSyncPassword('sync-password')
+
+    const watchlist = ['1.600000', '1.600001', '0.000001'].map((quoteId) => ({ quoteId }))
+    const original = { state: { watchlist, settings: {} } }
+    await service.upload(JSON.stringify(original), 0)
+    const beforeOrder = await service.download()
+    const order = {
+      version: 1,
+      gistId: 'gist-1',
+      quoteIds: ['0.000001', 'removed', '1.600000'],
+      updatedAt: 100
+    }
+    api.writeMobileJournal(
+      WATCHLIST_ORDER_FILE,
+      await encryptGitHubGistBackup(JSON.stringify(order), 'sync-password')
+    )
+
+    await expect(service.assertRestoreVersion(beforeOrder.version)).rejects.toThrow(
+      '远程版本已经变化'
+    )
+    await expect(service.downloadMobileChanges()).resolves.toMatchObject({ watchlistOrder: order })
+    const restored = await service.download()
+    expect(JSON.parse(restored.content).state).toEqual({
+      watchlist: [watchlist[2], watchlist[1], watchlist[0]],
+      settings: { watchlistOrderChangedAt: 100 }
+    })
+    await service.assertRestoreVersion(restored.version)
+    service.commitRestore(restored.version)
+
+    await service.saveSyncPassword('new-password')
+    await expect(service.downloadMobileChanges()).resolves.toMatchObject({ watchlistOrder: order })
+
+    const desktop = { state: { watchlist, settings: { watchlistOrderChangedAt: 101 } } }
+    await service.upload(JSON.stringify(desktop), 0)
+    expect(JSON.parse((await service.download()).content)).toEqual(desktop)
   })
 
   it('rejects a restore when the backup file changes after download', async () => {

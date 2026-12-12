@@ -7,7 +7,9 @@ struct PortfolioView: View {
     @State private var selectedTab = Tab.holdings
     @State private var paths: [Tab: [Route]] = [:]
     @State private var priorityOnly = false
-    @State private var refreshingQuotes = false
+    @State private var watchlistChangeError: String?
+    @State private var requestingQuotes = false
+    @State private var requestingIndices = false
     @State private var presentedSheet: SettingsSheet?
     @State private var lastPresentedVerification: UUID?
     @State private var pendingActivityQuoteId: String?
@@ -22,7 +24,7 @@ struct PortfolioView: View {
     }
 
     private enum Tab: Hashable {
-        case watchlist, market, holdings, trading, search
+        case market, watchlist, holdings, trading, search
     }
 
     enum Route: Hashable {
@@ -41,6 +43,10 @@ struct PortfolioView: View {
         let settings: QuoteRefreshSettings?
     }
 
+    private var showsMarketIndices: Bool {
+        selectedTab == .market && scenePhase == .active && (paths[.market]?.isEmpty ?? true)
+    }
+
     private var scheduleID: ScheduleID {
         let showsPortfolio = paths[selectedTab]?.isEmpty ?? true
         return ScheduleID(
@@ -53,6 +59,16 @@ struct PortfolioView: View {
     var body: some View {
         let schedule = scheduleID
         TabView(selection: $selectedTab) {
+            tab(.market, title: "市场", icon: "chart.line.uptrend.xyaxis") {
+                MarketOverviewView(store: store, active: showsMarketIndices)
+                    .toolbar {
+                        ToolbarItemGroup(placement: .topBarTrailing) {
+                            marketRefreshButton
+                            settingsButton
+                        }
+                    }
+            }
+
             tab(.watchlist, title: "自选", icon: "star") {
                 watchlist
                     .navigationTitle("自选")
@@ -61,19 +77,6 @@ struct PortfolioView: View {
                         ToolbarItemGroup(placement: .topBarTrailing) {
                             alertsButton
                             refreshButton
-                            settingsButton
-                        }
-                    }
-            }
-
-            tab(.market, title: "市场", icon: "chart.line.uptrend.xyaxis") {
-                MarketOverviewView(store: store, active: selectedTab == .market && scenePhase == .active)
-                    .toolbar {
-                        ToolbarItemGroup(placement: .topBarTrailing) {
-                            Button("刷新指数", systemImage: "arrow.clockwise") {
-                                Task { await store.refreshMarketIndices() }
-                            }
-                            .disabled(store.refreshingMarketQuotes)
                             settingsButton
                         }
                     }
@@ -110,7 +113,7 @@ struct PortfolioView: View {
             }
         }
         .onOpenURL(perform: openLiveActivity)
-        .onChange(of: MarketNotifications.shared.pendingQuoteId, initial: true) { _, _ in
+        .onChange(of: MarketNotifications.shared.pendingAlert, initial: true) { _, _ in
             openPendingStock()
         }
         .onChange(of: store.portfolio != nil) { _, _ in
@@ -154,7 +157,7 @@ struct PortfolioView: View {
         }
         .onChange(of: store.eastmoney.recoveryRevision) { _, _ in
             Task {
-                if selectedTab == .market { await store.refreshMarketIndices() }
+                if showsMarketIndices { await store.refreshMarketIndices(automatic: true) }
                 await store.refreshManually(syncLedger: false)
             }
         }
@@ -192,45 +195,60 @@ struct PortfolioView: View {
     }
 
     private var alertsButton: some View {
-        Button("提醒与通知", systemImage: "bell") { presentedSheet = .alerts }
+        let unread = store.unreadAlertCount
+        return Button {
+            presentedSheet = .alerts
+        } label: {
+            Image(systemName: "bell")
+                .overlay(alignment: .topTrailing) {
+                    if unread > 0 {
+                        Text(unread.formatted())
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(.red, in: Capsule())
+                            .fixedSize()
+                            .offset(x: 8, y: -6)
+                            .accessibilityHidden(true)
+                    }
+                }
+        }
+        .accessibilityLabel("提醒与通知")
+        .accessibilityValue(unread == 0 ? "" : "\(unread) 条未读通知")
     }
 
     private var refreshButton: some View {
-        Button {
-            refreshingQuotes = true
+        let refreshing = requestingQuotes || store.refreshingPortfolioQuotes || store.synchronizingLedger
+        return RefreshIconButton(title: "刷新行情", refreshing: refreshing,
+                                 available: store.portfolio?.stocks.isEmpty == false) {
+            guard !requestingQuotes else { return }
+            requestingQuotes = true
             Task {
-                defer { refreshingQuotes = false }
+                defer { requestingQuotes = false }
                 await store.refreshManually(syncLedger: false)
             }
-        } label: {
-            if refreshingQuotes {
-                ProgressView().controlSize(.small)
-            } else {
-                Image(systemName: "arrow.clockwise")
+        }
+    }
+
+    private var marketRefreshButton: some View {
+        let refreshing = requestingIndices || store.refreshingMarketQuotes || store.synchronizingLedger
+        return RefreshIconButton(title: "刷新指数", refreshing: refreshing) {
+            guard !requestingIndices else { return }
+            requestingIndices = true
+            Task {
+                defer { requestingIndices = false }
+                await store.refreshMarketIndices(automatic: false)
             }
         }
-        .accessibilityLabel(refreshingQuotes ? "正在刷新行情" : "刷新行情")
-        .disabled(refreshingQuotes || store.portfolio?.stocks.isEmpty != false)
     }
 
     private var watchlist: some View {
         List {
             if let portfolio = store.portfolio {
                 Section {
-                    Picker("自选范围", selection: $priorityOnly) {
-                        Text("全部自选").tag(false)
-                        Text("重点关注").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.vertical, 8)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14))
-                    .listRowSeparator(.hidden, edges: .top)
-                    .listRowBackground(
-                        UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16)
-                            .fill(Self.stockListBackground)
-                    )
-
                     let stocks = priorityOnly ? portfolio.stocks.filter(\.isPriority) : portfolio.stocks
+                    let alerts = portfolio.triggeredAlertDirections
                     if stocks.isEmpty {
                         if priorityOnly {
                             ContentUnavailableView("暂无重点关注", systemImage: "star")
@@ -245,7 +263,10 @@ struct PortfolioView: View {
                         }
                     }
                     ForEach(stocks) { stock in
-                        stockLink(stock)
+                        stockLink(stock, alerts: alerts[stock.id] ?? [])
+                    }
+                    .onMove { offsets, destination in
+                        moveWatchlistStocks(stocks, from: offsets, to: destination)
                     }
                 }
                 .listSectionSeparator(.hidden, edges: .top)
@@ -257,9 +278,52 @@ struct PortfolioView: View {
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground))
         .contentMargins(.horizontal, 0, for: .scrollContent)
-        .contentMargins(.top, 4, for: .scrollContent)
+        .contentMargins(.top, 0, for: .scrollContent)
         .environment(\.defaultMinListRowHeight, 44)
         .refreshable { await store.refreshManually(syncLedger: true) }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if store.portfolio != nil {
+                VStack(spacing: 4) {
+                    Picker("自选范围", selection: $priorityOnly) {
+                        Text("全部自选").tag(false)
+                        Text("重点关注").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+
+                    if let watchlistChangeError {
+                        Text(watchlistChangeError).font(.footnote).foregroundStyle(.secondary)
+                    } else if store.hasPendingWatchlistOrder {
+                        HStack {
+                            Text(store.synchronizingLedger ? "正在同步自选顺序" : "自选顺序待同步")
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            if !store.synchronizingLedger {
+                                Button("重试") { Task { await store.synchronizeLedger() } }
+                            }
+                        }
+                        .font(.footnote)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+                .background(Self.stockListBackground)
+            }
+        }
+    }
+
+    private func moveWatchlistStocks(_ stocks: [Portfolio.Stock], from offsets: IndexSet, to destination: Int) {
+        var order = stocks.map(\.id)
+        order.move(fromOffsets: offsets, toOffset: destination)
+        Task {
+            do {
+                try await store.saveWatchlistOrder(order)
+                watchlistChangeError = nil
+                if store.hasPendingWatchlistOrder { await store.synchronizeLedger() }
+            } catch {
+                if !Task.isCancelled { watchlistChangeError = "无法保存自选顺序。\(error.localizedDescription)" }
+            }
+        }
     }
 
     @ViewBuilder
@@ -295,12 +359,36 @@ struct PortfolioView: View {
         }
     }
 
-    private func stockLink(_ stock: Portfolio.Stock) -> some View {
-        NavigationLink(value: Route.detail(stock.id)) {
+    private func stockLink(_ stock: Portfolio.Stock, alerts: Set<MarketAlertRule.Direction>) -> some View {
+        let change = stock.position == nil ? nil : stock.quote?.priceChange ?? stock.quote?.changePercent
+        let tint = change.flatMap { $0 == 0 ? nil : direction($0) }
+
+        return NavigationLink(value: Route.detail(stock.id)) {
             StockRow(stock: stock)
         }
         .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
-        .listRowBackground(Self.stockListBackground)
+        .listRowBackground(StockRowBackground(tint: tint, alerts: alerts))
+        .accessibilityHint(alerts.isEmpty ? "" : "有已触发的提醒")
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+            if !stock.hasPosition {
+                Button {
+                    Task {
+                        do {
+                            try await store.setWatchlistPriority(stock.id, isPriority: !stock.isPriority)
+                            watchlistChangeError = nil
+                        } catch {
+                            if !Task.isCancelled {
+                                watchlistChangeError = "无法保存重点关注设置。\(error.localizedDescription)"
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: stock.isPriority ? "star.fill" : "star")
+                }
+                .accessibilityLabel(stock.isPriority ? "取消重点关注" : "设为重点关注")
+                .tint(.orange)
+            }
+        }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             StockSwipeActions(stockID: stock.id) { open($0, in: .watchlist) }
         }
@@ -348,10 +436,13 @@ struct PortfolioView: View {
     }
 
     private func openPendingStock() {
-        guard store.portfolio != nil,
-              let quoteId = pendingActivityQuoteId ?? MarketNotifications.shared.pendingQuoteId else { return }
+        let alert = MarketNotifications.shared.pendingAlert
+        guard store.portfolio != nil, let quoteId = pendingActivityQuoteId ?? alert?.quoteId else { return }
         pendingActivityQuoteId = nil
-        MarketNotifications.shared.pendingQuoteId = nil
+        MarketNotifications.shared.pendingAlert = nil
+        if let alert, alert.quoteId == quoteId {
+            Task { try? await store.markAlertRead(alert.eventId) }
+        }
         showStock(quoteId)
     }
 
@@ -630,6 +721,28 @@ private struct ProfitLabel: View {
     }
 }
 
+struct RefreshIconButton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let title: String
+    let refreshing: Bool
+    var available = true
+    let action: () -> Void
+
+    var body: some View {
+        let spins = refreshing && !reduceMotion
+        Button(action: action) {
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !spins)) { timeline in
+                let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
+                Image(systemName: "arrow.clockwise")
+                    .rotationEffect(.degrees(spins ? phase * 360 : 0))
+            }
+        }
+        .accessibilityLabel(title)
+        .accessibilityValue(refreshing ? "正在刷新" : "")
+        .disabled(refreshing || !available)
+    }
+}
+
 private struct StockRow: View {
     @ScaledMetric(relativeTo: .body) private var nameSize: CGFloat = 19
     @ScaledMetric(relativeTo: .callout) private var priceSize: CGFloat = 18
@@ -680,6 +793,7 @@ private struct StockRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
             Text(stock.name)
                 .font(.system(size: nameSize, weight: .semibold))
+                .foregroundStyle(stock.holdingProfit?.tint ?? .primary)
             Text(stock.code + (stock.market.map { " · " + $0 } ?? ""))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -703,21 +817,40 @@ private struct StockRow: View {
     }
 
     private var quoteMetadata: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            if let quote = stock.quote {
-                let time = parseQuoteDate(quote.dataAt).map { Self.quoteTimeFormatter.string(from: $0) } ?? "时间未知"
-                Text(time)
-                    .layoutPriority(1)
-                Text("· " + quote.source.title)
-                if stock.quoteStatus == .stale {
-                    Text("· " + stock.quoteStatus.title)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if let quote = stock.quote {
+                    let time = parseQuoteDate(quote.dataAt).map { Self.quoteTimeFormatter.string(from: $0) } ?? "时间未知"
+                    Text(time).layoutPriority(1)
+                    Text("· " + quote.source.title)
+                    if stock.quoteStatus == .stale {
+                        Text("· " + stock.quoteStatus.title)
+                    }
+                } else {
+                    Text("暂无行情")
                 }
-            } else {
-                Text("暂无行情")
+            }
+            Spacer(minLength: 0)
+            if let profit = stock.holdingProfit {
+                rowProfit("持仓收益", text: profit.text, tint: profit.tint ?? .primary)
+            } else if let closed = stock.closedProfit {
+                rowProfit("已清仓收益", text: amount(closed, currency: "CNY"), tint: direction(closed))
             }
         }
         .font(.footnote)
         .foregroundStyle(.secondary)
+    }
+
+    private func rowProfit(_ label: String, text: String, tint: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(label)
+            Text(text)
+                .foregroundStyle(tint)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
+        .layoutPriority(1)
+        .accessibilityElement(children: .combine)
     }
 }
 

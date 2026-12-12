@@ -4,13 +4,14 @@ import SwiftUI
 struct FullMarketOverviewView: View {
     let store: PortfolioStore
     let verify: () -> Void
-    @State private var distribution: MarketDistributionSummary?
-    @State private var funds: MarketFundsSummary?
-    @State private var turnover: MarketTurnoverHistory?
+    @State private var unavailable: String?
     @State private var distributionError: String?
     @State private var fundsError: String?
     @State private var turnoverError: String?
     @State private var retry = 0
+    @State private var handledRetry = 0
+    @State private var manualVerification: Int?
+    @State private var activeLoad: UUID?
 
     private struct Request: Equatable {
         let retry: Int
@@ -18,21 +19,21 @@ struct FullMarketOverviewView: View {
     }
 
     var body: some View {
+        let snapshot = store.marketOverview
+        let request = Request(retry: retry, verification: store.eastmoney.recoveryRevision)
+        let refreshing = activeLoad != nil || retry != handledRetry
+
         List {
             if store.eastmoney.challengeID != nil {
                 Button("东方财富需要安全验证", systemImage: "hand.raised", action: verify)
             }
             Section("A 股涨跌分布") {
-                if let distribution { breadth(distribution) }
-                if let distributionError {
-                    Text(distributionError).font(.footnote).foregroundStyle(.secondary)
-                } else if distribution == nil {
-                    ProgressView("正在读取涨跌分布")
-                }
+                if let distribution = snapshot.distribution { breadth(distribution) }
+                loadStatus(distributionError, hasData: snapshot.distribution != nil, loading: "正在读取涨跌分布")
             }
 
             Section("沪深成交与主力资金") {
-                if let funds {
+                if let funds = snapshot.funds {
                     LabeledContent("交易日", value: funds.tradingDate)
                     LabeledContent("成交总额", value: scaled(funds.totalTurnoverAmount, unit: "亿元"))
                     LabeledContent("成交总量", value: scaled(funds.totalVolumeLots, unit: "亿手"))
@@ -43,22 +44,17 @@ struct FullMarketOverviewView: View {
                             .foregroundStyle(direction(funds.mainNetInflow))
                     }
                 }
-                if let fundsError {
-                    Text(fundsError).font(.footnote).foregroundStyle(.secondary)
-                } else if funds == nil {
-                    ProgressView("正在读取成交与资金数据")
-                }
+                loadStatus(fundsError, hasData: snapshot.funds != nil, loading: "正在读取成交与资金数据")
             }
 
             Section("沪深 A 股成交额趋势") {
-                if let turnover {
+                if let turnover = snapshot.turnover {
                     MarketTurnoverTrend(history: turnover)
                 }
-                if let turnoverError {
-                    Text(turnoverError).font(.footnote).foregroundStyle(.secondary)
+                loadStatus(turnoverError, hasData: snapshot.turnover != nil, loading: "正在读取历史成交额")
+                if turnoverError != nil {
                     Button("重试成交额趋势") { retry += 1 }
-                } else if turnover == nil {
-                    ProgressView("正在读取历史成交额")
+                        .disabled(refreshing)
                 }
             }
         }
@@ -68,14 +64,60 @@ struct FullMarketOverviewView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("刷新全市场概览", systemImage: "arrow.clockwise") { retry += 1 }
+                RefreshIconButton(title: "刷新全市场概览", refreshing: refreshing) { retry += 1 }
             }
         }
-        .task(id: Request(retry: retry, verification: store.eastmoney.recoveryRevision)) {
-            async let breadth: Void = loadDistribution()
-            async let money: Void = loadFunds()
-            async let history: Void = loadTurnover()
-            _ = await (breadth, money, history)
+        .task(id: request) { await loadOverview(request) }
+    }
+
+    private func loadOverview(_ request: Request) async {
+        let load = UUID()
+        activeLoad = load
+        defer { if activeLoad == load { activeLoad = nil } }
+
+        let recoveredManualRefresh = manualVerification.map { request.verification > $0 } ?? false
+        let manual = request.retry != handledRetry || recoveredManualRefresh
+        handledRetry = request.retry
+        unavailable = nil
+        distributionError = nil
+        fundsError = nil
+        turnoverError = nil
+
+        if !manual {
+            do {
+                let open = try await store.isMarketOverviewOpen()
+                try Task.checkCancellation()
+                guard open else {
+                    unavailable = "A 股休市，暂无缓存数据"
+                    return
+                }
+            } catch {
+                if !Task.isCancelled { unavailable = "无法判断 A 股交易时段" }
+                return
+            }
+        }
+
+        manualVerification = nil
+        async let breadth: Void = loadDistribution()
+        async let money: Void = loadFunds()
+        async let history: Void = loadTurnover()
+        _ = await (breadth, money, history)
+
+        if manual && !Task.isCancelled && store.eastmoney.challengeID != nil {
+            manualVerification = request.verification
+        }
+    }
+
+    @ViewBuilder
+    private func loadStatus(_ error: String?, hasData: Bool, loading: String) -> some View {
+        if let error {
+            Text(error).font(.footnote).foregroundStyle(.secondary)
+        } else if !hasData {
+            if let unavailable {
+                Text(unavailable).font(.footnote).foregroundStyle(.secondary)
+            } else {
+                ProgressView(loading)
+            }
         }
     }
 
@@ -125,10 +167,7 @@ struct FullMarketOverviewView: View {
 
     private func loadDistribution() async {
         do {
-            let value = try await store.marketDistribution()
-            try Task.checkCancellation()
-            distribution = value
-            distributionError = nil
+            try await store.refreshMarketDistribution()
         } catch {
             if !Task.isCancelled { distributionError = error.localizedDescription }
         }
@@ -136,10 +175,7 @@ struct FullMarketOverviewView: View {
 
     private func loadTurnover() async {
         do {
-            let value = try await store.marketTurnoverHistory()
-            try Task.checkCancellation()
-            turnover = value
-            turnoverError = nil
+            try await store.refreshMarketTurnoverHistory()
         } catch {
             if !Task.isCancelled { turnoverError = error.localizedDescription }
         }
@@ -147,10 +183,7 @@ struct FullMarketOverviewView: View {
 
     private func loadFunds() async {
         do {
-            let value = try await store.marketFunds()
-            try Task.checkCancellation()
-            funds = value
-            fundsError = nil
+            try await store.refreshMarketFunds()
         } catch {
             if !Task.isCancelled { fundsError = error.localizedDescription }
         }

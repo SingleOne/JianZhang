@@ -1,13 +1,20 @@
 import {
   MOBILE_TRADE_FILE_PREFIX,
   type MobileLedgerChange,
-  type MobileWatchlistAdd
+  type MobileWatchlistAdd,
+  type MobileWatchlistPriority
 } from '../../src/lib/mobile-trade-entry'
+import type { MobileAlertEdit } from '../../src/lib/mobile-alert-edit'
 import {
   applyMarketIndexSelection,
   MARKET_INDEX_SETTINGS_FILE,
   parseMarketIndexSelection
 } from '../../src/shared/market-index-sync'
+import {
+  applyWatchlistOrder,
+  parseWatchlistOrder,
+  WATCHLIST_ORDER_FILE
+} from '../../src/shared/watchlist-order'
 import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { clipboard, shell, safeStorage } from 'electron'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
@@ -328,9 +335,11 @@ export class GistSyncService {
         const journalFiles: Record<string, { content: string }> = {}
         if (this.provider === 'github') {
           const filenames = this.mobileTradeFileNames(remote.response)
-          if (remote.response.files?.[MARKET_INDEX_SETTINGS_FILE]) {
-            filenames.push(MARKET_INDEX_SETTINGS_FILE)
-          }
+          filenames.push(
+            ...[MARKET_INDEX_SETTINGS_FILE, WATCHLIST_ORDER_FILE].filter(
+              (name) => remote.response.files?.[name]
+            )
+          )
           for (const name of filenames) {
             const encrypted = await this.readGistFile(remote.response, token, name)
             const plain = await decryptGitHubGistBackup(encrypted, currentPassword)
@@ -442,25 +451,32 @@ export class GistSyncService {
     })
     if (this.provider === 'gitee') return { content, version: remote.version }
 
-    const indexFile = await this.readMarketIndexFile(remote, token).catch(() => undefined)
-    const indexVersion =
-      indexFile === undefined && remote.response.files?.[MARKET_INDEX_SETTINGS_FILE]
-        ? undefined
-        : this.fileHash(indexFile ?? '')
-    const selection = await this.decodeMarketIndexSelection(indexFile, remote.id, password)
+    const [indexFile, orderFile] = await Promise.all([
+      this.readOptionalSettingsFile(remote, token, MARKET_INDEX_SETTINGS_FILE).catch(
+        () => undefined
+      ),
+      this.readOptionalSettingsFile(remote, token, WATCHLIST_ORDER_FILE).catch(() => undefined)
+    ])
+    const settingsFileHash = (data: string | undefined, name: string) =>
+      data === undefined && remote.response.files?.[name] ? '' : this.fileHash(data ?? '')
+    const indexHash = settingsFileHash(indexFile, MARKET_INDEX_SETTINGS_FILE)
+    const orderHash = settingsFileHash(orderFile, WATCHLIST_ORDER_FILE)
+    const [selection, order] = await Promise.all([
+      this.decodeSettingsFile(indexFile, remote.id, password, parseMarketIndexSelection),
+      this.decodeSettingsFile(orderFile, remote.id, password, parseWatchlistOrder)
+    ])
     let withSettings = content
-    if (selection) {
+    if (selection || order) {
       const document = JSON.parse(content) as JianzhangUserDataBackupDocument
-      const settings = applyMarketIndexSelection(document.state.settings, selection)
-      if (settings !== document.state.settings) {
-        withSettings = JSON.stringify({ ...document, state: { ...document.state, settings } })
+      const ordered = applyWatchlistOrder(document.state, order)
+      const settings = applyMarketIndexSelection(ordered.settings, selection)
+      if (ordered !== document.state || settings !== ordered.settings) {
+        withSettings = JSON.stringify({ ...document, state: { ...ordered, settings } })
       }
     }
     return {
       content: withSettings,
-      version: indexVersion
-        ? remoteData.remoteFileHash + ':' + indexVersion
-        : remoteData.remoteFileHash
+      version: [remoteData.remoteFileHash, indexHash, orderHash].join(':')
     }
   }
 
@@ -472,6 +488,8 @@ export class GistSyncService {
     const remote = await this.getGist(gistId, token)
     const trades: MobileLedgerChange[] = []
     const watchlistAdds: MobileWatchlistAdd[] = []
+    const watchlistPriorities: MobileWatchlistPriority[] = []
+    const alertEdits: MobileAlertEdit[] = []
     for (const name of this.mobileTradeFileNames(remote.response)) {
       const encrypted = await this.readGistFile(remote.response, token, name)
       const journal = JSON.parse(await decryptGitHubGistBackup(encrypted, password)) as {
@@ -479,6 +497,8 @@ export class GistSyncService {
         gistId?: unknown
         trades?: MobileLedgerChange[]
         watchlistAdds?: MobileWatchlistAdd[]
+        watchlistPriorities?: MobileWatchlistPriority[]
+        alertEdits?: MobileAlertEdit[]
       }
       if (
         (journal.version !== 1 && journal.version !== 2) ||
@@ -501,39 +521,86 @@ export class GistSyncService {
                 item.action !== 'watchlist-add' ||
                 typeof item.id !== 'string' ||
                 typeof item.quoteId !== 'string'
+            ))) ||
+        (journal.watchlistPriorities !== undefined &&
+          (!Array.isArray(journal.watchlistPriorities) ||
+            journal.watchlistPriorities.some(
+              (item) =>
+                !item ||
+                item.action !== 'watchlist-priority' ||
+                typeof item.id !== 'string' ||
+                typeof item.quoteId !== 'string' ||
+                typeof item.recordedAt !== 'string' ||
+                typeof item.isPriority !== 'boolean'
+            ))) ||
+        (journal.alertEdits !== undefined &&
+          (!Array.isArray(journal.alertEdits) ||
+            journal.alertEdits.some(
+              (item) =>
+                !item ||
+                item.action !== 'alert-edit' ||
+                typeof item.id !== 'string' ||
+                typeof item.quoteId !== 'string' ||
+                typeof item.recordedAt !== 'string' ||
+                !item.change ||
+                !['condition', 'stopLoss', 'batch'].includes(item.change.kind)
             )))
       ) {
         throw new Error('Gist 中有无法识别的手机账本变更')
       }
       watchlistAdds.push(...(journal.watchlistAdds ?? []))
+      watchlistPriorities.push(...(journal.watchlistPriorities ?? []))
+      alertEdits.push(...(journal.alertEdits ?? []))
       trades.push(...journal.trades)
     }
+    const [indexFile, orderFile] = await Promise.all([
+      this.readOptionalSettingsFile(remote, token, MARKET_INDEX_SETTINGS_FILE).catch(
+        () => undefined
+      ),
+      this.readOptionalSettingsFile(remote, token, WATCHLIST_ORDER_FILE).catch(() => undefined)
+    ])
+    const [marketIndexSelection, watchlistOrder] = await Promise.all([
+      this.decodeSettingsFile(indexFile, remote.id, password, parseMarketIndexSelection),
+      this.decodeSettingsFile(orderFile, remote.id, password, parseWatchlistOrder)
+    ])
     return {
-      trades: [...watchlistAdds, ...trades],
-      marketIndexSelection: await this.decodeMarketIndexSelection(
-        await this.readMarketIndexFile(remote, token).catch(() => undefined),
-        remote.id,
-        password
-      )
+      trades: [
+        ...watchlistAdds,
+        ...trades,
+        ...watchlistPriorities.sort((left, right) =>
+          left.recordedAt.localeCompare(right.recordedAt)
+        ),
+        ...alertEdits.sort((left, right) => left.recordedAt.localeCompare(right.recordedAt))
+      ],
+      marketIndexSelection,
+      ...(watchlistOrder ? { watchlistOrder } : {})
     }
   }
 
   async assertRestoreVersion(version: string): Promise<void> {
-    const [backupVersion, indexHash] = this.provider === 'github' ? version.split(':') : [version]
+    const [backupVersion, indexHash, orderHash] =
+      this.provider === 'github' ? version.split(':') : [version]
     const settings = await this.refreshGist()
     const remoteVersion =
       this.provider === 'github' ? settings.remoteFileHash : settings.remoteVersion
     if (!settings.gistId || remoteVersion !== backupVersion) {
       throw new Error(`${this.platformName} Gist 远程版本已经变化，请重新恢复`)
     }
-    if (indexHash) {
+    if (indexHash || orderHash) {
       const token = this.requireToken()
       const remote = await this.getGist(settings.gistId, token)
-      const [backup, indices] = await Promise.all([
+      const [backup, indices, order] = await Promise.all([
         this.readGistContent(remote, token),
-        this.readMarketIndexFile(remote, token)
+        indexHash
+          ? this.readOptionalSettingsFile(remote, token, MARKET_INDEX_SETTINGS_FILE)
+          : undefined,
+        orderHash ? this.readOptionalSettingsFile(remote, token, WATCHLIST_ORDER_FILE) : undefined
       ])
-      if (this.fileHash(backup) !== backupVersion || this.fileHash(indices ?? '') !== indexHash) {
+      if (
+        this.fileHash(backup) !== backupVersion ||
+        (indexHash && this.fileHash(indices ?? '') !== indexHash) ||
+        (orderHash && this.fileHash(order ?? '') !== orderHash)
+      ) {
         throw new Error('GitHub Gist 远程版本已经变化，请重新恢复')
       }
     }
@@ -720,21 +787,20 @@ export class GistSyncService {
       .sort()
   }
 
-  private async readMarketIndexFile(gist: RemoteGist, token: string): Promise<string | undefined> {
-    if (gist.response.files?.[MARKET_INDEX_SETTINGS_FILE]) {
-      return this.readGistFile(gist.response, token, MARKET_INDEX_SETTINGS_FILE)
-    }
+  private async readOptionalSettingsFile(gist: RemoteGist, token: string, name: string) {
+    if (gist.response.files?.[name]) return this.readGistFile(gist.response, token, name)
     return undefined
   }
 
-  private async decodeMarketIndexSelection(
+  private async decodeSettingsFile<T>(
     content: string | undefined,
     gistId: string,
-    password: string
+    password: string,
+    parse: (content: string, gistId: string) => T | undefined
   ) {
     if (!content) return undefined
     try {
-      return parseMarketIndexSelection(await decryptGitHubGistBackup(content, password), gistId)
+      return parse(await decryptGitHubGistBackup(content, password), gistId)
     } catch {
       // A damaged settings file can be replaced independently of the encrypted ledger.
       return undefined

@@ -28,8 +28,23 @@ struct MarketIndexSelection: Codable, Sendable {
     let updatedAt: Int64
 }
 
-struct MarketDistributionSummary: Decodable, Sendable {
-    struct Bucket: Decodable, Identifiable, Sendable {
+struct WatchlistOrder: Codable, Sendable {
+    static let filename = "jianzhang-watchlist-order.json"
+
+    var version = 1
+    let gistId: String
+    let quoteIds: [String]
+    let updatedAt: Int64
+}
+
+struct MarketOverviewSnapshot: Codable {
+    var distribution: MarketDistributionSummary?
+    var funds: MarketFundsSummary?
+    var turnover: MarketTurnoverHistory?
+}
+
+struct MarketDistributionSummary: Codable, Sendable {
+    struct Bucket: Codable, Identifiable, Sendable {
         let label: String
         let range: String
         let direction: String
@@ -47,7 +62,7 @@ struct MarketDistributionSummary: Decodable, Sendable {
     let buckets: [Bucket]
 }
 
-struct MarketFundsSummary: Decodable, Sendable {
+struct MarketFundsSummary: Codable, Sendable {
     let tradingDate: String
     let totalVolumeLots: Double?
     let totalTurnoverAmount: Double?
@@ -62,7 +77,7 @@ struct MarketTurnoverQuery: Decodable, Sendable {
     let limit: Int
 }
 
-struct MarketTurnoverHistory: Decodable, Sendable {
+struct MarketTurnoverHistory: Codable, Sendable {
     struct Point: Codable, Identifiable, Sendable {
         let date: String
         let amount: Double
@@ -95,6 +110,7 @@ struct PortfolioLedgerRow: Decodable, Identifiable {
     let currency: String
     let market: String
     let occurredAt: String
+    let isTrade: Bool?
     let title: String
     let note: String?
     let boundary: Portfolio.LedgerTrade.PositionBoundary?

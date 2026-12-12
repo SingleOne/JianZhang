@@ -6,10 +6,13 @@ struct MarketOverviewView: View {
 
     private struct Refresh: Equatable {
         let active: Bool
-        let selection: [String]
+        let interval: Double?
     }
 
     var body: some View {
+        let settings = store.quoteRefreshSettings
+        let refresh = Refresh(active: active, interval: settings.enabled ? settings.regularSeconds : nil)
+
         List {
             Section {
                 NavigationLink(value: PortfolioView.Route.fullMarketOverview) {
@@ -17,7 +20,7 @@ struct MarketOverviewView: View {
                 }
             }
             Section("桌面研究") {
-                ForEach([ResearchPage.scan, .fundamental, .dividend], id: \.self) { page in
+                ForEach(ResearchPage.allCases, id: \.self) { page in
                     NavigationLink(value: PortfolioView.Route.research(page)) {
                         Label(page.title, systemImage: page.icon)
                     }
@@ -27,9 +30,12 @@ struct MarketOverviewView: View {
                 Section {
                     Text(error).font(.footnote).foregroundStyle(.secondary)
                     Button("重试指数行情") {
-                        Task { await store.refreshMarketIndices() }
+                        Task { await store.refreshMarketIndices(automatic: false) }
                     }
                 }
+            }
+            if store.marketQuotesClosed && !store.marketIndices.isEmpty {
+                Text("上次检查时，所选市场均已休市").font(.footnote).foregroundStyle(.secondary)
             }
             if let error = store.marketIndexSelectionError {
                 Text(error).font(.footnote).foregroundStyle(.secondary)
@@ -54,12 +60,15 @@ struct MarketOverviewView: View {
         .navigationTitle("市场")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
-            let current = store.selectedMarketIndexIDs
             await store.synchronizeLedger()
-            if store.selectedMarketIndexIDs == current { await store.refreshMarketIndices() }
+            await store.refreshMarketIndices(automatic: false)
         }
-        .task(id: Refresh(active: active, selection: store.selectedMarketIndexIDs)) {
-            if active { await store.refreshMarketIndices() }
+        .task(id: refresh) {
+            guard refresh.active else { return }
+            await store.loadMarketIndexCatalog()
+            if let interval = refresh.interval {
+                await store.runAutomaticMarketIndices(interval: interval)
+            }
         }
     }
 
@@ -92,7 +101,7 @@ struct TradingOverviewView: View {
         List {
             if let portfolio = store.portfolio {
                 let active = portfolio.stocks.filter { !$0.tBatches.isEmpty }
-                let remaining = portfolio.stocks.filter { $0.tBatches.isEmpty }
+                let recorded = portfolio.stocks.filter { $0.tradeRecordCount > 0 || $0.hasBatchHistory }
                 Section {
                     NavigationLink(value: PortfolioView.Route.portfolioLedger) {
                         Label("交易流水", systemImage: "list.bullet.rectangle")
@@ -114,11 +123,18 @@ struct TradingOverviewView: View {
                         }
                     }
                 }
-                if !remaining.isEmpty {
+                if !recorded.isEmpty {
                     Section("成交与批次历史") {
-                        ForEach(remaining) { stock in
+                        ForEach(recorded) { stock in
                             NavigationLink(value: PortfolioView.Route.tPosition(stock.id)) {
-                                stockName(stock)
+                                HStack {
+                                    stockName(stock)
+                                    Spacer(minLength: 8)
+                                    Text(stock.tradeRecordCount.formatted() + " 笔成交")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize()
+                                }
                             }
                         }
                     }

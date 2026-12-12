@@ -1,5 +1,7 @@
 import { scrypt } from '@noble/hashes/scrypt.js'
 import { evaluateMobileAlerts } from './alerts'
+import { batchAlertSettings, isAlertCondition } from '../../src/lib/mobile-alert-edit'
+import { normalizeStopLoss } from '../../src/shared/stop-loss'
 import { projectStockResearch, readStockFundsFlow } from './research'
 import { stockFundsFlowURL } from '../../src/shared/stock-funds-flow'
 import {
@@ -10,7 +12,8 @@ import {
   readMarketFunds,
   readEastmoneyDailyTurnover,
   readTencentMarketTurnover,
-  marketTurnoverHistory
+  marketTurnoverHistory,
+  summarizeStockLedgers
 } from './portfolio-phase-two'
 import {
   A_SHARE_TURNOVER_QUOTE_IDS,
@@ -43,6 +46,7 @@ import {
   type EastmoneyStockSearchResponse
 } from '../../src/shared/eastmoney-stock-search'
 import { stockTOverview } from '../../src/lib/stock-accounts'
+import { getPositionHoldingCalendarDays } from '../../src/lib/portfolio'
 import { stockQuoteDataState } from '../../src/lib/quote-state'
 import { isMarketOpen } from '../../src/shared/market-hours'
 import { getTPlanRows, type TAlertSide } from '../../src/lib/t-alerts'
@@ -53,9 +57,15 @@ import {
 } from '../../src/lib/t-trading'
 import { getBatchTrades, getTradeAllocations } from '../../src/lib/trade-records'
 import { listAccountsForMarket, listStockAccountBooks } from '../../src/shared/stock-accounts'
-import { currencyForMarket, marketFromQuoteId } from '../../src/shared/stock-market'
+import { currencyForMarket, marketCapabilitiesForQuoteId, marketFromQuoteId } from '../../src/shared/stock-market'
 import { batchCalibrationProfit, getStockTBatches } from '../../src/shared/stock-t-batches'
 import { parseMarketIndexSelection } from '../../src/shared/market-index-sync'
+import {
+  applyWatchlistOrder,
+  orderWatchlistIds,
+  parseWatchlistOrder,
+  type WatchlistOrder
+} from '../../src/shared/watchlist-order'
 import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_MARKET_INDEX_IDS,
@@ -72,6 +82,9 @@ import {
 } from '../../src/shared/user-data-backup'
 
 const selectPortfolio = createPortfolioSelector()
+let ledgerSummary:
+  | { ledger: string; pending: string; value: ReturnType<typeof summarizeStockLedgers> }
+  | undefined
 const selectStock = ({
   quoteId,
   name,
@@ -79,10 +92,17 @@ const selectStock = ({
   market = marketFromQuoteId(quoteId),
   currency = currencyForMarket(market),
   position,
-  isPriority
+  isPriority,
+  alertRules,
+  stopLoss
 }: WatchStock) => {
   const holding = position && position.quantity > 0
-    ? { quantity: position.quantity, cost: position.cost, currency: position.currency ?? currency }
+    ? {
+        quantity: position.quantity,
+        cost: position.cost,
+        currency: position.currency ?? currency,
+        holdingDays: getPositionHoldingCalendarDays(position, market)
+      }
     : undefined
   return {
     quoteId,
@@ -91,7 +111,10 @@ const selectStock = ({
     market,
     isPriority: Boolean(isPriority),
     hasPosition: Boolean(holding),
-    position: holding
+    position: holding,
+    profitAlertSupported: marketCapabilitiesForQuoteId(quoteId).profitAlert,
+    alertConditions: (alertRules ?? []).filter(isAlertCondition),
+    stopLossRule: normalizeStopLoss(stopLoss)
   }
 }
 
@@ -115,6 +138,7 @@ function projectLedger(document: JianzhangUserDataBackupDocument) {
       regularRefreshSeconds: state.settings.regularRefreshSeconds,
       marketIndexIds: state.settings.marketIndexIds,
       marketIndexChangedAt: state.settings.marketIndexChangedAt,
+      watchlistOrderChangedAt: state.settings.watchlistOrderChangedAt,
       exchangeRates: state.settings.exchangeRates,
       tTradingFees: state.settings.tTradingFees,
       marketTradeFees: state.settings.marketTradeFees,
@@ -211,6 +235,7 @@ function activeTBatches(stock: WatchStock, state: AppState, latest: number | nul
       floatingProfit,
       canSettle: trades.length > 0 && remainingQuantity <= 0.000001,
       settlementProfit: roundMoney(realizedProfit + batchCalibrationProfit(batch)),
+      alertSettings: batchAlertSettings(batch),
       buyLevels: rows('buy'),
       sellLevels: rows('sell')
     }
@@ -258,9 +283,9 @@ function readProfitCalendar(ledger: string, pending: string, period: string, quo
   ))
 }
 
-function queueTrade(ledger: string, pending: string, draft: string) {
+function queueTrade(ledger: string, pending: string, draft: string, quotes = '[]') {
   const { state } = applyMobileTrades(parseMobileState(ledger), JSON.parse(pending))
-  const trade = prepareMobileTrade(state, JSON.parse(draft) as MobileLedgerDraft)
+  const trade = prepareMobileTrade(state, JSON.parse(draft) as MobileLedgerDraft, JSON.parse(quotes))
   applyMobileTrade(state, trade)
   return JSON.stringify(trade)
 }
@@ -354,11 +379,18 @@ function calculate(
   quoteData: string,
   pending = '[]',
   alertState = '{}',
-  freshQuoteIds: string[] = []
+  freshQuoteIds: string[] = [],
+  watchlistOrderJson = 'null'
 ) {
   const base = parseMobileState(ledger)
   const trades = JSON.parse(pending) as MobileLedgerChange[]
-  const { state, conflicts } = applyMobileTrades(base, trades)
+  const { state: applied, conflicts } = applyMobileTrades(base, trades)
+  const order = JSON.parse(watchlistOrderJson) as WatchlistOrder | null
+  const state = applyWatchlistOrder(applied, order ?? undefined)
+  if (!ledgerSummary || ledgerSummary.ledger !== ledger || ledgerSummary.pending !== pending) {
+    ledgerSummary = { ledger, pending, value: summarizeStockLedgers(state) }
+  }
+  const { history, closedProfit } = ledgerSummary.value
   const receipts = new Set(base.mobileTradeReceipts)
   const quotes: StockQuote[] = JSON.parse(quoteData)
   const quotesById = new Map(quotes.map((quote) => [quote.quoteId, quote]))
@@ -388,6 +420,7 @@ function calculate(
     hasTradingFeeSettings: base.hasTradingFeeSettings,
     marketIndexIds: base.hasMarketIndexSettings ? base.settings.marketIndexIds : undefined,
     marketIndexChangedAt: base.settings.marketIndexChangedAt,
+    watchlistOrderChangedAt: base.settings.watchlistOrderChangedAt,
     acknowledgedTradeIDs: trades.filter(({ id }) => receipts.has(id)).map(({ id }) => id),
     tradeConflicts: conflicts,
     summary,
@@ -402,6 +435,9 @@ function calculate(
           quote?.market ? state.settings.tradingCalendar.markets[quote.market] : undefined
         ),
         metrics: metrics.get(stock.quoteId),
+        tradeRecordCount: history.get(stock.quoteId)?.tradeRecordCount ?? 0,
+        hasBatchHistory: history.get(stock.quoteId)?.hasBatchHistory ?? false,
+        closedProfit: closedProfit.get(stock.quoteId),
         tradeAccounts: base.securitiesAccounts
           ? listAccountsForMarket(
               base.securitiesAccounts,
@@ -456,6 +492,10 @@ Object.assign(globalThis, {
     }),
     readMarketIndexSelection: (content: string, gistId: string) =>
       JSON.stringify(parseMarketIndexSelection(content, gistId) ?? null),
+    readWatchlistOrder: (content: string, gistId: string) =>
+      JSON.stringify(parseWatchlistOrder(content, gistId) ?? null),
+    orderWatchlistIds: (current: string[], requested: string[]) =>
+      JSON.stringify(orderWatchlistIds(current, requested)),
     readStockChart,
     chartRefreshSeconds: (period: Parameters<typeof chartRefreshSeconds>[0]) =>
       String(chartRefreshSeconds(period)),

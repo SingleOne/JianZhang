@@ -120,7 +120,6 @@ function actionLists(document: JianzhangUserDataBackupDocument) {
 
 export function projectStockResearch(document: JianzhangUserDataBackupDocument) {
   return {
-    scan: document.mobileResearch?.scan,
     fundamental: document.mobileResearch?.fundamental,
     dividend: document.mobileResearch?.dividend,
     reports: reportSummaries(document),

@@ -2547,6 +2547,7 @@ export interface AppSettings {
   regularRefreshSeconds: number
   marketIndexIds: MarketIndexId[]
   marketIndexChangedAt?: number
+  watchlistOrderChangedAt?: number
   startWithWindows: boolean
   minimizeToTray: boolean
   showTaskbarTicker: boolean
@@ -2800,6 +2801,11 @@ export function normalizeAppSettings(settings: Partial<AppSettings> | undefined)
     Number.isSafeInteger(settings.marketIndexChangedAt) &&
     settings.marketIndexChangedAt > 0
       ? { marketIndexChangedAt: settings.marketIndexChangedAt }
+      : {}),
+    ...(typeof settings?.watchlistOrderChangedAt === 'number' &&
+    Number.isSafeInteger(settings.watchlistOrderChangedAt) &&
+    settings.watchlistOrderChangedAt > 0
+      ? { watchlistOrderChangedAt: settings.watchlistOrderChangedAt }
       : {}),
     startWithWindows: settings?.startWithWindows ?? DEFAULT_APP_SETTINGS.startWithWindows,
     minimizeToTray: settings?.minimizeToTray ?? DEFAULT_APP_SETTINGS.minimizeToTray,

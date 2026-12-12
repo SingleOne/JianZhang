@@ -7,6 +7,7 @@ struct StockFundsFlowView: View {
     @State private var flow: StockFundsFlow?
     @State private var error: String?
     @State private var retry = 0
+    @State private var completed: Request?
     @State private var verifying = false
 
     private struct Request: Equatable {
@@ -15,6 +16,9 @@ struct StockFundsFlowView: View {
     }
 
     var body: some View {
+        let request = Request(retry: retry, verification: store.eastmoney.recoveryRevision)
+        let refreshing = completed != request
+
         List {
             if let flow, let recent = flow.points.last {
                 Section("盘中累计净流入") {
@@ -37,7 +41,7 @@ struct StockFundsFlowView: View {
             }
             if let error {
                 Text(error).font(.footnote).foregroundStyle(.secondary)
-                Button("重试") { retry += 1 }
+                Button("重试") { retry += 1 }.disabled(refreshing)
             }
         }
         .monospacedDigit()
@@ -45,13 +49,14 @@ struct StockFundsFlowView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("刷新资金流向", systemImage: "arrow.clockwise") { retry += 1 }
+                RefreshIconButton(title: "刷新资金流向", refreshing: refreshing) { retry += 1 }
             }
         }
         .sheet(isPresented: $verifying) {
             EastmoneyVerificationView(verification: store.eastmoney)
         }
-        .task(id: Request(retry: retry, verification: store.eastmoney.recoveryRevision)) {
+        .task(id: request) {
+            defer { if !Task.isCancelled { completed = request } }
             do {
                 let received = try await store.stockFundsFlow(stock.id)
                 try Task.checkCancellation()

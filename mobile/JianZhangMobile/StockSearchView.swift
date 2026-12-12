@@ -151,7 +151,8 @@ struct StockSearchPreview: View {
         StockDetailView(stock: .init(
             quoteId: result.quoteId, name: result.name, code: result.code, market: result.market,
             hasPosition: false, position: nil, isPriority: false, quote: quote, quoteStatus: .unknown,
-            metrics: nil, tradeAccounts: [], tBatches: []
+            metrics: nil, tradeRecordCount: 0, hasBatchHistory: false, closedProfit: nil,
+            tradeAccounts: [], tBatches: []
         ), store: store, showsLedger: false)
         .safeAreaInset(edge: .bottom) {
             if let error {
