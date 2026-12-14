@@ -208,15 +208,15 @@ struct HoldingSummary: View {
 
     private var quantity: String { position.quantity.formatted() + " 股" }
 
-    private var cost: String {
-        quotePrice(metrics?.holdingCost ?? position.cost, currency: position.currency)
+    private var cost: StockNumber {
+        .price(metrics?.holdingCost ?? position.cost, currency: position.currency)
     }
 
-    private var marketValue: String {
+    private var marketValue: StockNumber {
         if let cnyValue = metrics?.cnyMarketValue {
-            return amount(cnyValue, currency: "CNY")
+            return .money(cnyValue, currency: "CNY")
         }
-        return amount(metrics?.marketValue, currency: position.currency)
+        return .money(metrics?.marketValue, currency: position.currency)
     }
 
     var body: some View {
@@ -242,21 +242,30 @@ struct HoldingSummary: View {
             ]
 
         return LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
-            metric("持仓数量", quantity)
-            metric(metrics?.holdingCost == nil ? "账本成本价" : "持仓成本价", cost, alignment: center)
-            metric("持仓时间", position.holdingDays.map { $0.formatted() + " 天" } ?? "--", alignment: trailing)
-            metric("持仓市值", marketValue)
-            metric("持仓收益", holdingProfit.amountText, tint: holdingProfit.tint ?? .primary,
-                   font: .callout.weight(.semibold), alignment: center)
-            metric("持仓收益率", percent(holdingProfit.rate, showsPositiveSign: false),
-                   tint: direction(holdingProfit.rate), alignment: trailing)
+            metric("持仓数量") { Text(quantity) }
+            metric(metrics?.holdingCost == nil ? "账本成本价" : "持仓成本价", alignment: center) {
+                AnimatedStockNumber(number: cost, alignment: center)
+            }
+            metric("持仓时间", alignment: trailing) {
+                Text(position.holdingDays.map { $0.formatted() + " 天" } ?? "--")
+            }
+            metric("持仓市值") { AnimatedStockNumber(number: marketValue) }
+            metric("持仓收益", alignment: center) {
+                AnimatedStockNumber(number: .money(holdingProfit.value, currency: holdingProfit.currency), alignment: center)
+                    .foregroundStyle(holdingProfit.tint ?? .primary)
+                    .fontWeight(.semibold)
+            }
+            metric("持仓收益率", alignment: trailing) {
+                AnimatedStockNumber(number: .rate(holdingProfit.rate), alignment: trailing)
+                    .foregroundStyle(direction(holdingProfit.rate))
+            }
         }
     }
 
     private var detailCard: some View {
         let today = todayProfit
         let count = Text(quantity).accessibilityLabel("持仓数量 " + quantity)
-        let unitCost = Text("成本 " + cost)
+        let unitCost = Text("成本 " + cost.text)
         let holdingRate = rateText(holdingProfit, label: "持仓收益率")
         let todayRate = rateText(today, label: "今日收益率")
         let todayValue = Text(today.text).foregroundStyle(today.tint ?? .primary)
@@ -317,15 +326,14 @@ struct HoldingSummary: View {
             .accessibilityLabel(label + " " + text)
     }
 
-    private func metric(_ label: String, _ value: String, tint: Color = .primary,
-                        font: Font = .callout.weight(.medium), alignment: HorizontalAlignment = .leading) -> some View {
+    private func metric(_ label: String, alignment: HorizontalAlignment = .leading,
+                        @ViewBuilder value: () -> some View) -> some View {
         VStack(alignment: alignment, spacing: 2) {
             Text(label)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            Text(value)
-                .font(font)
-                .foregroundStyle(tint)
+            value()
+                .font(.callout.weight(.medium))
         }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)

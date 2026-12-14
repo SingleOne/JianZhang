@@ -645,6 +645,8 @@ struct SynchronizeView: View {
     let store: PortfolioStore
 
     var body: some View {
+        let hasPassword = store.hasSavedPassword(for: link)
+        let readStage = store.ledgerReadStage ?? (isConnecting ? .preparing : nil)
         NavigationStack {
             Form {
                 Section("GitHub 账号") {
@@ -664,39 +666,32 @@ struct SynchronizeView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
-                    SecureField("桌面端同步密码", text: $password)
+                    SecureField(hasPassword ? "同步密码已保存，留空沿用" : "桌面端同步密码", text: $password)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 }
-                if let message = failure ?? store.ledgerSyncError {
+                .disabled(isConnecting || uploading)
+                if readStage == nil, let message = failure ?? store.ledgerSyncError {
                     Text(message)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
-                Button {
-                    isConnecting = true
-                    failure = nil
-                    Task {
-                        defer { isConnecting = false }
-                        do {
-                            try await store.connect(link: link, password: password)
-                            password = ""
-                            dismiss()
-                            await store.refreshManually(syncLedger: false)
-                        } catch {
-                            failure = error.localizedDescription
-                        }
-                    }
-                } label: {
-                    HStack {
-                        Text("读取账本")
-                        if isConnecting {
-                            Spacer()
-                            ProgressView()
-                        }
+                HStack {
+                    Button("读取账本", action: readLedger)
+                        .layoutPriority(1)
+                        .disabled(!store.isSignedInToGitHub || readStage != nil || uploading || link.isEmpty ||
+                                  (!hasPassword && password.isEmpty))
+                    if let readStage {
+                        Spacer()
+                        Text(readStage.rawValue)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
+                        ProgressView()
+                            .controlSize(.small)
+                            .accessibilityHidden(true)
                     }
                 }
-                .disabled(!store.isSignedInToGitHub || isConnecting || uploading || link.isEmpty || password.isEmpty)
                 if !store.configuredGist.isEmpty {
                     Section("手机账本变更") {
                         if !store.pendingTrades.isEmpty {
@@ -731,7 +726,28 @@ struct SynchronizeView: View {
             .sheet(isPresented: $authorizing) {
                 GitHubAuthorizationView(store: store)
             }
-            .onAppear { link = store.configuredGist }
+            .onChange(of: store.configuredGist, initial: true) { _, gist in
+                if link.isEmpty { link = gist }
+            }
+        }
+    }
+
+    private func readLedger() {
+        isConnecting = true
+        failure = nil
+        syncMessage = nil
+        Task {
+            do {
+                try await store.connect(link: link, password: password)
+            } catch {
+                isConnecting = false
+                failure = error.localizedDescription
+                return
+            }
+            isConnecting = false
+            password = ""
+            dismiss()
+            await store.refreshManually(syncLedger: false)
         }
     }
 
@@ -884,18 +900,19 @@ private struct StockRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 stockIdentity
                 Spacer(minLength: 0)
-                let price = quotePrice(stock.quote?.latest, currency: stock.quote?.currency)
-                Text(price)
+                let price = StockNumber.price(stock.quote?.latest, currency: stock.quote?.currency)
+                AnimatedStockNumber(number: price, alignment: .trailing)
                     .font(.system(size: priceSize, weight: .semibold))
                     .minimumScaleFactor(0.8)
                     .layoutPriority(1)
-                    .accessibilityLabel("现价 " + price)
+                    .accessibilityLabel("现价 " + price.text)
             }
 
             dailyMetrics
 
             if let batch = stock.tBatches.first {
                 StockTBatchSummary(batch: batch, additionalCount: stock.tBatches.count - 1)
+                    .id(batch.id)
             }
 
             quoteMetadata
@@ -919,15 +936,13 @@ private struct StockRow: View {
 
     private var dailyMetrics: some View {
         let change = stock.quote?.priceChange
-        let difference = quotePrice(change, currency: stock.quote?.currency)
         let changePercent = stock.quote?.changePercent
         let profit = stock.metrics?.cnyTodayProfit
 
         return LazyVGrid(columns: Self.metricColumns) {
-            StockRowMetric(label: "涨跌额", value: difference, tint: direction(change))
-            StockRowMetric(label: "涨跌幅", value: percent(changePercent, showsPositiveSign: false),
-                           tint: direction(changePercent))
-            StockRowMetric(label: "收益", value: amount(profit, currency: "CNY"), tint: direction(profit))
+            StockRowMetric(label: "涨跌额", number: .price(change, currency: stock.quote?.currency))
+            StockRowMetric(label: "涨跌幅", number: .rate(changePercent), alignment: .center)
+            StockRowMetric(label: "收益", number: .money(profit, currency: "CNY"), alignment: .trailing)
         }
         .font(.system(size: priceSize))
         .minimumScaleFactor(0.8)
@@ -949,20 +964,20 @@ private struct StockRow: View {
             }
             Spacer(minLength: 0)
             if let profit = stock.holdingProfit {
-                rowProfit("持仓收益", text: profit.amountText, tint: profit.tint ?? .primary)
+                rowProfit("持仓收益", number: .money(profit.value, currency: profit.currency))
             } else if let closed = stock.closedProfit {
-                rowProfit("已清仓收益", text: amount(closed, currency: "CNY"), tint: direction(closed))
+                rowProfit("已清仓收益", number: .money(closed, currency: "CNY"))
             }
         }
         .font(.footnote)
         .foregroundStyle(.secondary)
     }
 
-    private func rowProfit(_ label: String, text: String, tint: Color) -> some View {
+    private func rowProfit(_ label: String, number: StockNumber) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(label)
-            Text(text)
-                .foregroundStyle(tint)
+            AnimatedStockNumber(number: number, alignment: .trailing)
+                .foregroundStyle(direction(number.value))
         }
         .lineLimit(1)
         .minimumScaleFactor(0.85)
@@ -991,10 +1006,10 @@ private struct StockTBatchSummary: View {
             let quantity = batch.remainingQuantity.formatted()
             Text("\(quantity) 股")
                 .accessibilityLabel("剩余股数 \(quantity) 股")
-            StockRowMetric(label: "均价", value: quotePrice(batch.averageCost, currency: batch.currency),
-                           tint: .secondary, showsLabel: batch.direction == .reverse)
-            StockRowMetric(label: "浮动", value: amount(batch.floatingProfit, currency: batch.currency),
-                           tint: direction(batch.floatingProfit), showsLabel: true)
+            StockRowMetric(label: "均价", number: .price(batch.averageCost, currency: batch.currency),
+                           alignment: .center, tint: .secondary, showsLabel: batch.direction == .reverse)
+            StockRowMetric(label: "浮动", number: .money(batch.floatingProfit, currency: batch.currency),
+                           alignment: .trailing, showsLabel: true)
         }
         .font(.footnote)
         .foregroundStyle(.secondary)
@@ -1005,12 +1020,14 @@ private struct StockTBatchSummary: View {
 
 private struct StockRowMetric: View {
     let label: String
-    let value: String
-    let tint: Color
+    let number: StockNumber
+    var alignment: HorizontalAlignment = .leading
+    var tint: Color?
     var showsLabel = false
 
     private var valueText: some View {
-        Text(value).foregroundStyle(tint)
+        AnimatedStockNumber(number: number, alignment: alignment)
+            .foregroundStyle(tint ?? direction(number.value))
     }
 
     var body: some View {
@@ -1030,7 +1047,7 @@ private struct StockRowMetric: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label + " " + value)
+        .accessibilityLabel(label + " " + number.text)
     }
 }
 

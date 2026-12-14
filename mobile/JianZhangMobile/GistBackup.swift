@@ -7,20 +7,22 @@ struct GistCredentials: Codable, Equatable {
     let gistID: String
     let password: String
 
-    init(link: String, password: String) throws {
+    static func identifier(for link: String) -> String {
         let value = link.trimmingCharacters(in: .whitespacesAndNewlines)
-        let id: String
         if let url = URL(string: value), url.scheme == "https", url.host == "gist.github.com" {
-            id = url.lastPathComponent
-        } else {
-            id = value
+            return url.lastPathComponent.lowercased()
         }
-        guard id.wholeMatch(of: /[a-fA-F0-9]{8,64}/) != nil else {
+        return value.lowercased()
+    }
+
+    init(link: String, password: String) throws {
+        let id = Self.identifier(for: link)
+        guard id.wholeMatch(of: /[a-f0-9]{8,64}/) != nil else {
             throw MobileError.message("请填写 GitHub Gist 链接或 ID")
         }
         let password = password.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !password.isEmpty else { throw MobileError.message("请输入桌面同步密码") }
-        self.gistID = id.lowercased()
+        self.gistID = id
         self.password = password
     }
 }
@@ -28,6 +30,15 @@ struct GistCredentials: Codable, Equatable {
 struct GistConnection: Codable {
     var credentials: GistCredentials?
     var account: GitHubAccount?
+
+    func hasSavedPassword(for link: String) -> Bool {
+        credentials?.gistID == GistCredentials.identifier(for: link)
+    }
+
+    func credentials(for link: String, password: String) throws -> GistCredentials {
+        if password.isEmpty, let credentials, hasSavedPassword(for: link) { return credentials }
+        return try GistCredentials(link: link, password: password)
+    }
 
     private struct Legacy: Decodable {
         let gistID: String
@@ -79,7 +90,20 @@ struct GistConnection: Codable {
     }
 }
 
+enum LedgerReadStage: String {
+    case preparing = "准备读取…"
+    case fetching = "正在读取 Gist…"
+    case downloading = "正在下载备份…"
+    case decrypting = "正在解密账本…"
+    case parsing = "正在解析账本…"
+    case indices = "正在读取指数设置…"
+    case watchlist = "正在读取自选顺序…"
+    case calculating = "正在计算持仓收益…"
+}
+
 struct GistBackup {
+    typealias Progress = @MainActor @Sendable (LedgerReadStage) -> Void
+
     let kernel: PortfolioKernel
     var api = GitHubAPI()
 
@@ -91,7 +115,9 @@ struct GistBackup {
         let tag: String?
     }
 
-    func download(_ credentials: GistCredentials, account: GitHubAccount, previousTag: String?) async throws -> Download? {
+    func download(_ credentials: GistCredentials, account: GitHubAccount, previousTag: String?,
+                  progress: @escaping Progress) async throws -> Download? {
+        await progress(.fetching)
         let url = URL(string: "https://api.github.com/gists")!.appending(path: credentials.gistID)
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.setValue(previousTag, forHTTPHeaderField: "If-None-Match")
@@ -102,11 +128,13 @@ struct GistBackup {
             throw MobileError.message("这个 Gist 没有见涨的加密备份")
         }
 
-        let plain = try await open(file, credentials: credentials, account: account)
+        let plain = try await open(file, credentials: credentials, account: account, progress: progress)
+        await progress(.parsing)
         let backup = try await kernel.readMobileBackup(plain)
         var selection: MarketIndexSelection?
         var tag = response.value(forHTTPHeaderField: "ETag")
         if let settingsFile = gist.files[MarketIndexSelection.filename] {
+            await progress(.indices)
             do {
                 let content = try await open(settingsFile, credentials: credentials, account: account)
                 selection = try await kernel.readMarketIndexSelection(content, gistID: credentials.gistID)
@@ -118,6 +146,7 @@ struct GistBackup {
         }
         var order: WatchlistOrder?
         if let orderFile = gist.files[WatchlistOrder.filename] {
+            await progress(.watchlist)
             do {
                 let content = try await open(orderFile, credentials: credentials, account: account)
                 order = try await kernel.readWatchlistOrder(content, gistID: credentials.gistID)
@@ -154,7 +183,8 @@ struct GistBackup {
                          credentials: credentials, account: account, operation: "保存自选顺序")
     }
 
-    private func open(_ file: File, credentials: GistCredentials, account: GitHubAccount) async throws -> Data {
+    private func open(_ file: File, credentials: GistCredentials, account: GitHubAccount,
+                      progress: Progress? = nil) async throws -> Data {
         let encrypted: Data
         if file.truncated != true, let content = file.content {
             encrypted = Data(content.utf8)
@@ -162,9 +192,11 @@ struct GistBackup {
             guard let url = file.rawURL, url.scheme == "https", url.host == "gist.githubusercontent.com" else {
                 throw MobileError.message("Gist 的备份下载地址无效")
             }
+            await progress?(.downloading)
             let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
             (encrypted, _) = try await api.send(request, token: account.token, operation: "下载 Gist 备份文件")
         }
+        await progress?(.decrypting)
         let envelope = try JSONDecoder().decode(EncryptedBackup.self, from: encrypted)
         return try await envelope.open(password: credentials.password, kernel: kernel)
     }

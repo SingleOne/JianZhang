@@ -43,6 +43,7 @@ final class PortfolioStore {
     private(set) var refreshingMarketQuotes = false
     private(set) var refreshingPortfolioQuotes = false
     private(set) var synchronizingLedger = false
+    private(set) var ledgerReadStage: LedgerReadStage?
     private(set) var marketOverview = UserDefaults.standard.data(forKey: marketOverviewKey).flatMap {
         try? JSONDecoder().decode(MarketOverviewSnapshot.self, from: $0)
     } ?? MarketOverviewSnapshot()
@@ -151,6 +152,7 @@ final class PortfolioStore {
     }
 
     var configuredGist: String { credentials?.gistID ?? "" }
+    func hasSavedPassword(for link: String) -> Bool { connection.hasSavedPassword(for: link) }
     var isSignedInToGitHub: Bool { connection.account != nil }
     var gitHubLogin: String? { connection.account?.login }
     var ledgerSyncError: String? { ledgerError }
@@ -186,9 +188,12 @@ final class PortfolioStore {
     }
 
     func connect(link: String, password: String) async throws {
-        let configuration = try GistCredentials(link: link, password: password)
         try await lockLedger()
-        defer { isRefreshing = false }
+        defer {
+            ledgerReadStage = nil
+            isRefreshing = false
+        }
+        let configuration = try connection.credentials(for: link, password: password)
         guard let account = connection.account else {
             throw MobileError.message("请先登录 GitHub，再读取账本")
         }
@@ -196,24 +201,15 @@ final class PortfolioStore {
         if existing == nil && (!pendingTrades.isEmpty || hasPendingWatchlistOrder) {
             throw MobileError.message("当前 Gist 仍有待同步变更")
         }
-        guard let result = try await GistBackup(kernel: kernel).download(
-            configuration, account: account, previousTag: nil
+        guard var updated = try await downloadedSnapshot(
+            configuration, account: account, existing: existing, previousTag: nil
         ) else {
             throw MobileError.message("Gist 没有返回备份内容")
         }
-        var updated = existing ?? Snapshot(gistID: configuration.gistID, ledger: result.ledger, tag: nil, quotes: [])
         if credentials?.password != configuration.password { updated.publishedTradeIDs = [] }
-        updated.ledger = result.ledger
-        updated.research = result.research
-        updated.marketIndexSelection = result.marketIndexSelection
-        updated.watchlistOrder = result.watchlistOrder
-        updated.tag = result.tag
-        var connected = connection
-        connected.credentials = configuration
-        try connected.save()
-        try await apply(updated)
+        try await apply(updated, connecting: configuration)
         if credentials?.gistID != configuration.gistID { quoteErrors = [:] }
-        connection = connected
+        connection.credentials = configuration
         ledgerError = nil
     }
 
@@ -521,21 +517,32 @@ final class PortfolioStore {
 
     private func refreshLedger(_ credentials: GistCredentials, account: GitHubAccount,
                                ignoreTag: Bool = false) async throws {
+        defer { ledgerReadStage = nil }
         // Reload unchanged Gists once when the local cache predates the current ledger settings.
         let canUseTag = portfolio?.supportsTrading == true && portfolio?.quoteRefreshSettings != nil &&
             portfolio?.hasTradingFeeSettings == true && portfolio?.marketIndexIds != nil &&
             snapshot?.research != nil
         let previousTag = canUseTag && !ignoreTag ? snapshot?.tag : nil
-        guard let result = try await GistBackup(kernel: kernel).download(
-            credentials, account: account, previousTag: previousTag
+        guard let updated = try await downloadedSnapshot(
+            credentials, account: account, existing: snapshot, previousTag: previousTag
         ) else { return }
-        var updated = snapshot ?? Snapshot(gistID: credentials.gistID, ledger: result.ledger, tag: nil, quotes: [])
+        try await apply(updated)
+    }
+
+    private func downloadedSnapshot(_ credentials: GistCredentials, account: GitHubAccount,
+                                    existing: Snapshot?, previousTag: String?) async throws -> Snapshot? {
+        guard let result = try await GistBackup(kernel: kernel).download(
+            credentials, account: account, previousTag: previousTag,
+            progress: { self.ledgerReadStage = $0 }
+        ) else { return nil }
+        ledgerReadStage = .calculating
+        var updated = existing ?? Snapshot(gistID: credentials.gistID, ledger: result.ledger, tag: nil, quotes: [])
         updated.ledger = result.ledger
         updated.research = result.research
         updated.marketIndexSelection = result.marketIndexSelection
         updated.watchlistOrder = result.watchlistOrder
         updated.tag = result.tag
-        try await apply(updated)
+        return updated
     }
 
     private func publishWatchlistOrder(_ credentials: GistCredentials, account: GitHubAccount) async throws {
@@ -705,7 +712,8 @@ final class PortfolioStore {
         isRefreshing = true
     }
 
-    private func apply(_ next: Snapshot, freshQuoteIds: Set<String> = []) async throws {
+    private func apply(_ next: Snapshot, freshQuoteIds: Set<String> = [],
+                       connecting configuration: GistCredentials? = nil) async throws {
         var updated = next
         let order = [next.watchlistOrder, next.pendingWatchlistOrder].compactMap { $0 }
             .max { $0.updatedAt < $1.updatedAt }
@@ -724,7 +732,18 @@ final class PortfolioStore {
         updated.pendingTrades?.removeAll { confirmed.contains($0.id) }
         updated.publishedTradeIDs?.removeAll { confirmed.contains($0) }
         try Task.checkCancellation()
-        try save(updated)
+        if let configuration, configuration != credentials {
+            // Validate the ledger before replacing a working password in the Keychain.
+            try GistConnection(credentials: configuration, account: connection.account).save()
+            do {
+                try save(updated)
+            } catch {
+                try connection.save()
+                throw error
+            }
+        } else {
+            try save(updated)
+        }
         if snapshot?.ledger != updated.ledger || pendingTrades.map(\.id) != (updated.pendingTrades ?? []).map(\.id) {
             ledgerRevision = UUID()
         }
