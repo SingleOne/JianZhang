@@ -148,9 +148,12 @@ struct HoldingProfit {
         return direction(value)
     }
 
+    var amountText: String {
+        amount(value, currency: currency)
+    }
+
     var text: String {
-        let formatted = amount(value, currency: currency)
-        return (value ?? 0) > 0 ? "+" + formatted : formatted
+        (value ?? 0) > 0 ? "+" + amountText : amountText
     }
 }
 

@@ -1,12 +1,12 @@
 import SwiftUI
-import UIKit
 import UserNotifications
 
 struct MarketAlertCenterView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.openURL) private var openURL
+    @AppStorage("notification-permission-hint-shown") private var permissionHintShown = false
     @State private var page = Page.rules
-    @State private var requesting = false
+    @State private var showingPermissionHint = false
+    @State private var showingNotificationSettings = false
     @State private var confirmingClear = false
     @State private var historyError: String?
     @State private var editingRules = false
@@ -20,7 +20,7 @@ struct MarketAlertCenterView: View {
         case history = "通知记录"
     }
 
-    private var notifications: MarketNotifications { .shared }
+    private var showsRules: Bool { quoteId != nil && page == .rules }
 
     private var title: String {
         guard let quoteId, let stock = store.portfolio?.stocks.first(where: { $0.id == quoteId }) else {
@@ -35,59 +35,48 @@ struct MarketAlertCenterView: View {
 
     var body: some View {
         List {
-            if page == .rules {
-                ruleSections
+            if showsRules {
+                ruleSection
             } else {
                 historySection
-            }
-
-            if quoteId == nil {
-                Section {
-                    switch notifications.authorization {
-                    case .authorized, .provisional, .ephemeral:
-                        Label("系统通知已开启", systemImage: "bell")
-                    case .notDetermined:
-                        Button("启用系统通知") { authorize() }
-                            .disabled(requesting)
-                    case .denied:
-                        Button("打开 iOS 通知设置") {
-                            guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return }
-                            openURL(url)
-                        }
-                    default:
-                        ProgressView().accessibilityLabel("读取通知权限")
-                    }
-                    if let error = notifications.error {
-                        Text(error).font(.footnote).foregroundStyle(.secondary)
-                    }
-                } footer: {
-                    Text("提醒规则随 Gist 同步，在前台取得实时行情时判定。")
-                }
             }
         }
         .listStyle(.insetGrouped)
         .contentMargins(.top, 0, for: .scrollContent)
+        .overlay {
+            if !showsRules && history.isEmpty && historyError == nil {
+                Text("暂无通知记录")
+                    .foregroundStyle(.secondary)
+            }
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
-            pageTabs
+            if quoteId != nil {
+                RoundedGroupTabs(title: "个股提醒分组", options: Page.allCases, selection: $page,
+                                 height: 44, cornerRadius: 22) { $0.rawValue }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
                 .background(Color(uiColor: .systemGroupedBackground))
+            }
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if page == .rules && store.portfolio?.stocks.isEmpty == false {
+            if showsRules {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("编辑提醒规则", systemImage: "square.and.pencil") { editingRules = true }
                 }
             }
-            if page == .history && !history.isEmpty {
+            if !showsRules && !history.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("清除通知记录", systemImage: "trash") { confirmingClear = true }
                 }
             }
         }
         .sheet(isPresented: $editingRules) {
-            NavigationStack {
-                StockAlertSettingsView(store: store, quoteId: quoteId)
+            if let quoteId {
+                NavigationStack {
+                    StockAlertSettingsView(store: store, quoteId: quoteId)
+                }
             }
         }
         .confirmationDialog(quoteId == nil ? "清除全部通知记录？" : "清除这只股票的通知记录？",
@@ -95,113 +84,48 @@ struct MarketAlertCenterView: View {
             Button("清除通知记录", role: .destructive) { clearHistory() }
             Button("取消", role: .cancel) {}
         }
+        .alert("系统通知未开启", isPresented: $showingPermissionHint) {
+            Button("前往设置") { showingNotificationSettings = true }
+            Button("知道了", role: .cancel) {}
+        } message: {
+            Text("开启系统通知后，可在 iOS 通知中心收到触发的提醒。")
+        }
+        .navigationDestination(isPresented: $showingNotificationSettings) {
+            NotificationSettingsView()
+        }
         .task(id: scenePhase) {
-            if scenePhase == .active { await notifications.updateAuthorization() }
+            await showPermissionHintIfNeeded()
         }
     }
 
-    private var pageTabs: some View {
-        HStack(spacing: 0) {
-            ForEach(Page.allCases, id: \.self) { item in
-                let selected = page == item
-                Button {
-                    page = item
-                } label: {
-                    Text(item.rawValue)
-                        .font(.subheadline.weight(selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? Color.accentColor : Color.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(Rectangle())
-                        .overlay(alignment: .bottom) {
-                            if selected {
-                                Capsule()
-                                    .fill(Color.accentColor)
-                                    .frame(width: 22, height: 2)
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? [.isSelected] : [])
+    private var ruleSection: some View {
+        let rules = store.portfolio?.alertRules.filter { $0.quoteId == quoteId } ?? []
+        return Section {
+            if rules.isEmpty {
+                Text("暂无提醒规则").foregroundStyle(.secondary)
             }
-        }
-    }
-
-    @ViewBuilder
-    private var ruleSections: some View {
-        let rules = store.portfolio?.alertRules ?? []
-        let byStock = Dictionary(grouping: rules, by: \.quoteId)
-        let stocks = (store.portfolio?.stocks ?? []).filter {
-            (quoteId == nil || quoteId == $0.id) && byStock[$0.id] != nil
-        }
-        if stocks.isEmpty {
-            Text("暂无提醒规则").foregroundStyle(.secondary)
-        }
-        ForEach(stocks) { stock in
-            Section {
-                ForEach(byStock[stock.id] ?? []) { rule in
-                    LabeledContent {
-                        VStack(alignment: .trailing, spacing: 3) {
-                            Text(rule.status.title)
-                                .foregroundStyle(statusColor(rule.status))
-                            if let triggeredAt = rule.triggeredAt {
-                                Text(timestamp(triggeredAt))
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .font(.footnote)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(rule.title)
-                            Text(rule.detail)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            } header: {
-                Text(stock.name + " " + stock.code)
+            ForEach(rules) { rule in
+                MarketAlertRuleRow(rule: rule)
             }
         }
     }
 
     private var historySection: some View {
         Section {
-            if history.isEmpty {
-                Text("暂无通知记录").foregroundStyle(.secondary)
-            }
             if let historyError {
                 Text(historyError).font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(history) { event in
-                Button { read(event) } label: { eventRow(event) }
-                    .buttonStyle(.plain)
-                    .accessibilityValue(event.isRead ? "已读" : "未读")
-            }
-        }
-    }
-
-    private func eventRow(_ event: MarketAlertEvent) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(event.title)
-                    .font(.body.weight(event.isRead ? .regular : .semibold))
-                    .foregroundStyle(event.isRead ? Color.secondary : Color.primary)
-                if !event.isRead {
-                    Circle()
-                        .fill(Color.accentColor)
-                        .frame(width: 6, height: 6)
-                        .accessibilityHidden(true)
+                Button {
+                    read(event)
+                } label: {
+                    MarketAlertEventRow(event: event)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityValue(event.isRead ? "已读" : "未读")
             }
-            Text(event.body)
-            Text(timestamp(event.triggeredAt))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
     }
 
     private func read(_ event: MarketAlertEvent) {
@@ -227,49 +151,87 @@ struct MarketAlertCenterView: View {
         }
     }
 
-    private func statusColor(_ status: MarketAlertRule.Status) -> Color {
-        switch status {
+    private func showPermissionHintIfNeeded() async {
+        guard quoteId == nil, scenePhase == .active, !permissionHintShown else { return }
+        let notifications = MarketNotifications.shared
+        await notifications.updateAuthorization()
+        guard !Task.isCancelled, !permissionHintShown,
+              notifications.authorization == .notDetermined || notifications.authorization == .denied else { return }
+        permissionHintShown = true
+        showingPermissionHint = true
+    }
+}
+
+private struct MarketAlertRuleRow: View {
+    let rule: MarketAlertRule
+
+    var body: some View {
+        LabeledContent {
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(rule.status.title)
+                    .foregroundStyle(statusColor)
+                if let triggeredAt = rule.triggeredAt {
+                    Text(timestamp(triggeredAt))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.footnote)
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(rule.title)
+                Text(rule.detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var statusColor: Color {
+        switch rule.status {
         case .triggered: .orange
         case .profit: .red
         case .loss: .green
         default: .secondary
         }
     }
+}
 
-    private func authorize() {
-        requesting = true
-        Task {
-            defer { requesting = false }
-            await notifications.requestAuthorization()
+struct MarketAlertEventRow: View {
+    let event: MarketAlertEvent
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(event.title)
+                    .font(.body.weight(event.isRead ? .regular : .semibold))
+                    .foregroundStyle(event.isRead ? Color.secondary : Color.primary)
+                if !event.isRead {
+                    Circle()
+                        .fill(Color.accentColor)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                }
+            }
+            Text(event.body)
+            Text(timestamp(event.triggeredAt))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
 private struct StockAlertSettingsView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var selectedStock: String?
     @State private var showingSync = false
     let store: PortfolioStore
-    let quoteId: String?
-
-    init(store: PortfolioStore, quoteId: String?) {
-        self.store = store
-        self.quoteId = quoteId
-        _selectedStock = State(initialValue: quoteId ?? store.portfolio?.stocks.first?.id)
-    }
+    let quoteId: String
 
     var body: some View {
-        let stocks = store.portfolio?.stocks ?? []
-        let stock = stocks.first { $0.id == selectedStock }
+        let stock = store.portfolio?.stocks.first { $0.id == quoteId }
 
         Form {
-            if quoteId == nil {
-                Picker("股票", selection: $selectedStock) {
-                    ForEach(stocks) { stock in
-                        Text(stock.name + " · " + stock.code).tag(Optional(stock.id))
-                    }
-                }
-            }
             if let stock {
                 Section("价格与收益提醒") {
                     ForEach(stock.alertConditions ?? []) { condition in
@@ -317,7 +279,7 @@ private struct StockAlertSettingsView: View {
                     }
                 }
             } else {
-                Text("请选择自选股票").foregroundStyle(.secondary)
+                Text("股票已移出自选").foregroundStyle(.secondary)
             }
             if hasPendingAlertEdits {
                 Section {
@@ -327,7 +289,7 @@ private struct StockAlertSettingsView: View {
                 }
             }
         }
-        .navigationTitle(quoteId == nil ? "编辑提醒规则" : stock?.name ?? "编辑提醒规则")
+        .navigationTitle(stock?.name ?? "编辑提醒规则")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -339,7 +301,7 @@ private struct StockAlertSettingsView: View {
 
     private var hasPendingAlertEdits: Bool {
         store.pendingTrades.contains { entry in
-            if case .alertEdit = entry { return true }
+            if case .alertEdit(let edit) = entry { return edit.quoteId == quoteId }
             return false
         }
     }

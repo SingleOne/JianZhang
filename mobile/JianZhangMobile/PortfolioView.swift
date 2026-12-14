@@ -1,12 +1,16 @@
 import SwiftUI
 import UIKit
 
+private let headerControlCornerRadius: CGFloat = 10
+
 struct PortfolioView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ScaledMetric(relativeTo: .footnote) private var ledgerIconSpacing: CGFloat = 6.5
     @State private var selectedTab = Tab.holdings
     @State private var paths: [Tab: [Route]] = [:]
     @State private var priorityOnly = false
+    @State private var watchlistQuery = ""
+    @FocusState private var watchlistSearchFocused: Bool
     @State private var watchlistChangeError: String?
     @State private var requestingQuotes = false
     @State private var requestingIndices = false
@@ -244,13 +248,22 @@ struct PortfolioView: View {
     }
 
     private var watchlist: some View {
-        List {
+        let query = watchlistQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        return List {
             if let portfolio = store.portfolio {
                 Section {
-                    let stocks = priorityOnly ? portfolio.stocks.filter(\.isPriority) : portfolio.stocks
+                    let stocks = query.isEmpty
+                        ? (priorityOnly ? portfolio.stocks.filter(\.isPriority) : portfolio.stocks)
+                        : portfolio.stocks.filter { stock in
+                            stock.name.localizedStandardContains(query) || stock.code.localizedStandardContains(query)
+                                || stock.id.localizedStandardContains(query)
+                        }
                     let alerts = portfolio.triggeredAlertDirections
                     if stocks.isEmpty {
-                        if priorityOnly {
+                        if !query.isEmpty {
+                            ContentUnavailableView.search(text: query)
+                                .listRowBackground(Self.stockListBackground)
+                        } else if priorityOnly {
                             ContentUnavailableView("暂无重点关注", systemImage: "star")
                                 .listRowBackground(Self.stockListBackground)
                         } else {
@@ -280,15 +293,16 @@ struct PortfolioView: View {
         .contentMargins(.horizontal, 0, for: .scrollContent)
         .contentMargins(.top, 0, for: .scrollContent)
         .environment(\.defaultMinListRowHeight, 44)
+        .scrollDismissesKeyboard(.interactively)
         .refreshable { await store.refreshManually(syncLedger: true) }
         .safeAreaInset(edge: .top, spacing: 0) {
             if store.portfolio != nil {
                 VStack(spacing: 4) {
-                    Picker("自选范围", selection: $priorityOnly) {
-                        Text("全部自选").tag(false)
-                        Text("重点关注").tag(true)
+                    watchlistSearchField
+
+                    if query.isEmpty {
+                        watchlistGroupTabs
                     }
-                    .pickerStyle(.segmented)
 
                     if let watchlistChangeError {
                         Text(watchlistChangeError).font(.footnote).foregroundStyle(.secondary)
@@ -309,6 +323,43 @@ struct PortfolioView: View {
                 .frame(maxWidth: .infinity)
                 .background(Self.stockListBackground)
             }
+        }
+    }
+
+    private var watchlistSearchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("搜索全部自选", text: $watchlistQuery)
+                .focused($watchlistSearchFocused)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .submitLabel(.search)
+                .onSubmit { watchlistSearchFocused = false }
+            if !watchlistQuery.isEmpty {
+                Button {
+                    watchlistQuery = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 36, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清除搜索")
+            }
+        }
+        .font(.body)
+        .padding(.horizontal, 10)
+        .frame(minHeight: 44)
+        .background(Color(uiColor: .tertiarySystemFill),
+                    in: RoundedRectangle(cornerRadius: headerControlCornerRadius))
+    }
+
+    private var watchlistGroupTabs: some View {
+        RoundedGroupTabs(title: "自选范围", options: [false, true], selection: $priorityOnly) { priority in
+            priority ? "重点关注" : "全部自选"
         }
     }
 
@@ -721,8 +772,48 @@ private struct ProfitLabel: View {
     }
 }
 
+struct RoundedGroupTabs<Option: Hashable>: View {
+    let title: String
+    let options: [Option]
+    @Binding var selection: Option
+    var height: CGFloat = 34
+    var cornerRadius: CGFloat = headerControlCornerRadius
+    let optionTitle: (Option) -> String
+
+    var body: some View {
+        let inset: CGFloat = 3
+        HStack(spacing: 0) {
+            ForEach(options, id: \.self) { option in
+                let selected = selection == option
+                Button {
+                    selection = option
+                } label: {
+                    Text(optionTitle(option))
+                        .font(.subheadline.weight(selected ? .semibold : .regular))
+                        .foregroundStyle(selected ? Color.primary : Color.secondary)
+                        .frame(maxWidth: .infinity, minHeight: height - 2 * inset)
+                        .background {
+                            if selected {
+                                RoundedRectangle(cornerRadius: cornerRadius - inset)
+                                    .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(inset)
+        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: cornerRadius))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
+    }
+}
+
 struct RefreshIconButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 25
     let title: String
     let refreshing: Bool
     var available = true
@@ -731,15 +822,34 @@ struct RefreshIconButton: View {
     var body: some View {
         let spins = refreshing && !reduceMotion
         Button(action: action) {
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !spins)) { timeline in
+            TimelineView(.animation(paused: !spins)) { timeline in
                 let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
-                Image(systemName: "arrow.clockwise")
+                RefreshArrow()
+                    .stroke(style: StrokeStyle(lineWidth: iconSize / 12, lineCap: .round, lineJoin: .round))
+                    .frame(width: iconSize, height: iconSize)
                     .rotationEffect(.degrees(spins ? phase * 360 : 0))
             }
         }
         .accessibilityLabel(title)
         .accessibilityValue(refreshing ? "正在刷新" : "")
         .disabled(refreshing || !available)
+    }
+}
+
+private struct RefreshArrow: Shape {
+    func path(in rect: CGRect) -> Path {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let size = min(rect.width, rect.height)
+        let radius = size * 0.31
+        let arrowSize = size * 0.13
+        let tip = CGPoint(x: center.x + size * 0.1, y: center.y - radius)
+        var path = Path()
+        path.addArc(center: center, radius: radius, startAngle: .zero, endAngle: .degrees(270), clockwise: false)
+        path.addLine(to: tip)
+        path.move(to: CGPoint(x: tip.x - arrowSize, y: tip.y - arrowSize))
+        path.addLine(to: tip)
+        path.addLine(to: CGPoint(x: tip.x - arrowSize, y: tip.y + arrowSize))
+        return path
     }
 }
 
@@ -803,17 +913,18 @@ private struct StockRow: View {
 
     private var dailyMetrics: some View {
         let change = stock.quote?.priceChange
-        let changeValue = quotePrice(change, currency: stock.quote?.currency)
-        let difference = (change ?? 0) > 0 ? "+" + changeValue : changeValue
+        let difference = quotePrice(change, currency: stock.quote?.currency)
         let changePercent = stock.quote?.changePercent
         let profit = stock.metrics?.cnyTodayProfit
 
         return LazyVGrid(columns: Self.metricColumns) {
             StockRowMetric(label: "涨跌额", value: difference, tint: direction(change))
-            StockRowMetric(label: "涨跌幅", value: percent(changePercent), tint: direction(changePercent))
+            StockRowMetric(label: "涨跌幅", value: percent(changePercent, showsPositiveSign: false),
+                           tint: direction(changePercent))
             StockRowMetric(label: "收益", value: amount(profit, currency: "CNY"), tint: direction(profit))
         }
-        .font(.footnote)
+        .font(.system(size: priceSize))
+        .minimumScaleFactor(0.8)
     }
 
     private var quoteMetadata: some View {
@@ -832,7 +943,7 @@ private struct StockRow: View {
             }
             Spacer(minLength: 0)
             if let profit = stock.holdingProfit {
-                rowProfit("持仓收益", text: profit.text, tint: profit.tint ?? .primary)
+                rowProfit("持仓收益", text: profit.amountText, tint: profit.tint ?? .primary)
             } else if let closed = stock.closedProfit {
                 rowProfit("已清仓收益", text: amount(closed, currency: "CNY"), tint: direction(closed))
             }
@@ -867,7 +978,7 @@ private struct StockTBatchSummary: View {
 
     var body: some View {
         LazyVGrid(columns: Self.columns) {
-            let title = additionalCount > 0 ? "\(batch.title) +\(additionalCount)" : batch.title
+            let title = additionalCount > 0 ? "\(batch.title) · 另\(additionalCount)批" : batch.title
             Text(title)
                 .fontWeight(.semibold)
                 .accessibilityLabel(additionalCount > 0 ? "\(batch.title)，另有 \(additionalCount) 个批次" : batch.title)
@@ -912,7 +1023,6 @@ private struct StockRowMetric: View {
                 valueText
             }
         }
-        .minimumScaleFactor(0.93)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label + " " + value)
     }
@@ -923,9 +1033,10 @@ func amount(_ value: Double?, currency: String?) -> String {
     return value.formatted(.currency(code: currency).precision(.fractionLength(2)))
 }
 
-func percent(_ value: Double?) -> String {
+func percent(_ value: Double?, showsPositiveSign: Bool = true) -> String {
     guard let value else { return "--" }
-    return (value / 100).formatted(.percent.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false)))
+    return (value / 100).formatted(.percent.precision(.fractionLength(2))
+        .sign(strategy: showsPositiveSign ? .always(includingZero: false) : .automatic))
 }
 
 func direction(_ value: Double?) -> Color {

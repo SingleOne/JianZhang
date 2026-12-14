@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 
 struct QuoteRefreshSettingsView: View {
     @Environment(\.dismiss) private var dismiss
@@ -11,6 +12,14 @@ struct QuoteRefreshSettingsView: View {
         @Bindable var store = store
         NavigationStack {
             Form {
+                Section {
+                    NavigationLink {
+                        NotificationSettingsView()
+                    } label: {
+                        Label("系统通知", systemImage: "bell")
+                    }
+                }
+
                 LiveActivitySettingsSection(store: store)
 
                 Section("市场") {
@@ -84,6 +93,52 @@ struct QuoteRefreshSettingsView: View {
         Stepper(value: seconds, in: QuoteRefreshSettings.intervalRange, step: 1) {
             LabeledContent(title, value: "\(seconds.wrappedValue.formatted(.number.precision(.fractionLength(0...2)))) 秒")
                 .monospacedDigit()
+        }
+    }
+}
+
+struct NotificationSettingsView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @State private var requesting = false
+
+    private var notifications: MarketNotifications { .shared }
+
+    var body: some View {
+        Form {
+            Section {
+                switch notifications.authorization {
+                case .authorized, .provisional, .ephemeral:
+                    Label("系统通知已开启", systemImage: "bell")
+                case .notDetermined:
+                    Button("启用系统通知") {
+                        requesting = true
+                        Task {
+                            defer { requesting = false }
+                            await notifications.requestAuthorization()
+                        }
+                    }
+                    .disabled(requesting)
+                case .denied:
+                    Button("打开 iOS 通知设置") {
+                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                            openURL(url)
+                        }
+                    }
+                default:
+                    ProgressView("正在读取通知权限")
+                }
+                if let error = notifications.error {
+                    Text(error).font(.footnote).foregroundStyle(.secondary)
+                }
+            } footer: {
+                Text("提醒规则随 Gist 同步，在前台取得实时行情时判定。开启系统通知后，可在 iOS 通知中心收到触发的提醒。")
+            }
+        }
+        .navigationTitle("系统通知")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: scenePhase) {
+            if scenePhase == .active { await notifications.updateAuthorization() }
         }
     }
 }
