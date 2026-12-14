@@ -111,6 +111,11 @@ struct MarketAlertEvent: Codable, Identifiable, Sendable {
     var readAt: Date?
 
     var isRead: Bool { readAt != nil }
+
+    var ruleID: String? {
+        // The kernel encodes notification IDs as [rule ID, trigger time].
+        (try? JSONDecoder().decode([String].self, from: Data(id.utf8)))?.first
+    }
 }
 
 @MainActor

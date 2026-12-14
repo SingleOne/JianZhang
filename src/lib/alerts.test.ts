@@ -1,5 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { StockQuote, TPlanLevel, TTrade, TTradingBatch, WatchStock } from '../shared/types'
+import { evaluateMobileAlerts } from '../../mobile/Kernel/alerts'
+import {
+  DEFAULT_APP_SETTINGS,
+  type AppState,
+  type StockQuote,
+  type TPlanLevel,
+  type TTrade,
+  type TTradingBatch,
+  type WatchStock
+} from '../shared/types'
+import { toTradeRecord } from './trade-records'
 import {
   applyTFloatingProfitAlert,
   applyTAlertTriggers,
@@ -262,5 +272,118 @@ describe('stock alerts', () => {
     expect(result.changed).toBe(false)
     expect(result.triggered).toEqual([])
     expect(result.watchlist[0]).toBe(stockWithBelowPriceAlert)
+  })
+})
+
+describe('mobile alert rearming', () => {
+  const stock: WatchStock = {
+    ...quote(10),
+    marketLabel: '沪A',
+    showInTaskbar: false,
+    isPriority: false,
+    showRadarSignals: true,
+    position: { quantity: 1_000, cost: 10, openedToday: false },
+    alertRules: [
+      { id: 'below-target', metric: 'price', operator: 'lte', target: 9.5, enabled: true }
+    ],
+    stopLoss: { mode: 'fixedCost', referencePrice: 10, percent: 5 }
+  }
+  const batch: TTradingBatch = {
+    ...tBatch(),
+    buyLevels: levels().slice(0, 1),
+    sellLevels: [],
+    floatingProfitAlert: { enabled: true, threshold: 100, status: 'armed' }
+  }
+  const state: AppState = {
+    watchlist: [stock],
+    watchlistGroups: [],
+    stockTrackingProfiles: {},
+    columnOrder: [],
+    corporateActionApplications: {},
+    settings: DEFAULT_APP_SETTINGS,
+    stockTradingBooks: {
+      [stock.quoteId]: {
+        quoteId: stock.quoteId,
+        code: stock.code,
+        name: stock.name,
+        activeBatch: batch,
+        history: [],
+        ledger: { schemaVersion: 1, entries: [] },
+        tradeRecords: [toTradeRecord(tTrade(), batch)]
+      }
+    }
+  }
+
+  function evaluate(latest: number, at: string, previous = '{}', fresh = true, dataAt = at) {
+    const now = new Date(at)
+    vi.setSystemTime(now)
+    return evaluateMobileAlerts(
+      state,
+      new Map([[stock.quoteId, { ...quote(latest), dataAt }]]),
+      new Set(fresh ? [stock.quoteId] : []),
+      previous,
+      now
+    )
+  }
+
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('stops stock, stop-loss and T alerts after prices recover and notifies on the next crossing', () => {
+    const triggered = evaluate(9.4, '2026-07-31T02:00:00Z')
+    expect(triggered.alertEvents).toHaveLength(4)
+    const held = evaluate(9.4, '2026-07-31T02:00:10Z', triggered.alertState)
+    expect(held.alertEvents).toEqual([])
+
+    const recovered = evaluate(10, '2026-07-31T02:01:00Z', held.alertState, false)
+    expect(recovered.alertRules).toHaveLength(4)
+    expect(recovered.alertRules.every((rule) => rule.status === 'armed')).toBe(true)
+    expect(recovered.alertEvents).toEqual([])
+
+    const crossing = evaluate(9.4, '2026-07-31T02:02:00Z', recovered.alertState)
+    expect(crossing.alertEvents).toHaveLength(4)
+  })
+
+  it('uses a newer closing quote to clear alerts without enabling alerts from old or cached prices', () => {
+    const triggered = evaluate(9.4, '2026-07-31T02:00:00Z')
+    const older = evaluate(
+      10,
+      '2026-07-31T07:10:00Z',
+      triggered.alertState,
+      true,
+      '2026-07-31T01:59:00Z'
+    )
+    expect(older.alertRules.map((rule) => rule.status)).toEqual(
+      triggered.alertRules.map((rule) => rule.status)
+    )
+
+    const restored = evaluate(
+      10,
+      '2026-07-31T07:10:00Z',
+      triggered.alertState,
+      false,
+      '2026-07-31T07:00:00Z'
+    )
+    expect(restored.alertState).toBe(triggered.alertState)
+
+    const closed = evaluate(
+      10,
+      '2026-07-31T07:10:00Z',
+      triggered.alertState,
+      true,
+      '2026-07-31T07:00:00Z'
+    )
+    expect(closed.alertRules.every((rule) => rule.status === 'armed')).toBe(true)
+    expect(closed.alertEvents).toEqual([])
+
+    const cached = evaluate(
+      9.4,
+      '2026-07-31T07:10:00Z',
+      closed.alertState,
+      false,
+      '2026-07-31T07:00:00Z'
+    )
+    expect(cached.alertRules.every((rule) => rule.status === 'armed')).toBe(true)
+    expect(cached.alertEvents).toEqual([])
   })
 })

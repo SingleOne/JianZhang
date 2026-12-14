@@ -116,6 +116,20 @@ final class PortfolioStore {
     var alertHistory: [MarketAlertEvent] { snapshot?.alertHistory ?? [] }
     var unreadAlertCount: Int { alertHistory.filter { !$0.isRead }.count }
 
+    func activeUnreadAlerts(for quoteID: String) -> [MarketAlertEvent] {
+        let activeRuleIDs = Set((portfolio?.alertRules ?? []).compactMap { rule in
+            rule.quoteId == quoteID && rule.triggeredDirection != nil ? rule.id : nil
+        })
+        guard !activeRuleIDs.isEmpty else { return [] }
+        // Check the newest event first so a read event cannot reveal an older alert.
+        var visitedRules: Set<String> = []
+        return alertHistory.filter { event in
+            guard event.quoteId == quoteID, let ruleID = event.ruleID,
+                  activeRuleIDs.contains(ruleID), visitedRules.insert(ruleID).inserted else { return false }
+            return !event.isRead
+        }
+    }
+
     func markAlertRead(_ id: String) async throws {
         try await lockLedger()
         defer { isRefreshing = false }

@@ -52,7 +52,13 @@ struct PortfolioView: View {
     }
 
     private var scheduleID: ScheduleID {
-        let showsPortfolio = paths[selectedTab]?.isEmpty ?? true
+        let showsPortfolio: Bool
+        switch paths[selectedTab]?.last {
+        case nil, .some(.detail), .some(.alerts), .some(.tPosition):
+            showsPortfolio = true
+        default:
+            showsPortfolio = false
+        }
         return ScheduleID(
             phase: scenePhase,
             settings: showsPortfolio && store.portfolio?.stocks.isEmpty == false

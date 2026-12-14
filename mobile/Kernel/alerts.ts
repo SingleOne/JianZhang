@@ -68,6 +68,12 @@ interface AlertEvent {
   triggeredAt: string
 }
 
+interface AlertQuote {
+  quote: StockQuote
+  dataTime: number
+  canTrigger: boolean
+}
+
 interface Evaluation {
   previous: AlertState
   runtime: AlertState
@@ -107,7 +113,21 @@ function notify(run: Evaluation, id: string, quoteId: string, title: string, bod
   run.events.push({ id: JSON.stringify([id, triggeredAt]), quoteId, title, body, triggeredAt })
 }
 
-function stockAlerts(run: Evaluation, state: AppState, stock: WatchStock, live?: StockQuote) {
+type TriggerState = Pick<RuleState, 'status' | 'triggeredAt'>
+
+function evaluateTransition(
+  sample: AlertQuote | undefined,
+  previous: TriggerState,
+  next: TriggerState
+): TriggerState {
+  if (!sample) return previous
+  if (sample.canTrigger || previous.status === next.status) return next
+  // A cached or closing quote may clear an alert, but cannot start a new episode.
+  if (previous.triggeredAt && sample.dataTime < Date.parse(previous.triggeredAt)) return previous
+  return { status: 'armed' }
+}
+
+function stockAlerts(run: Evaluation, state: AppState, stock: WatchStock, sample?: AlertQuote) {
   const rules = stock.alertRules?.filter(
     (rule) =>
       Object.hasOwn(STOCK_ALERT_METRIC_LABELS, rule.metric) &&
@@ -129,10 +149,10 @@ function stockAlerts(run: Evaluation, state: AppState, stock: WatchStock, live?:
     return { id, signature, initial }
   })
   const update =
-    live &&
+    sample &&
     applyStockAlertTriggers(
       [{ ...stock, alertRules: configured.map(({ initial }) => initial) }],
-      [live],
+      [sample.quote],
       state.stockTradingBooks,
       state.settings.exchangeRates,
       state.portfolioPerformanceAdjustments ?? {}
@@ -140,6 +160,16 @@ function stockAlerts(run: Evaluation, state: AppState, stock: WatchStock, live?:
 
   configured.forEach(({ id, signature, initial }, index) => {
     const rule = update ? update.watchlist[0].alertRules![index] : initial
+    const applicable = rule.metric !== 'profitPercent' || (stock.position?.quantity ?? 0) > 0
+    const alert: TriggerState = !rule.enabled
+      ? { status: 'disabled' }
+      : applicable
+        ? evaluateTransition(
+            sample,
+            { status: initial.status ?? 'armed', triggeredAt: initial.triggeredAt },
+            { status: rule.status ?? 'armed', triggeredAt: rule.triggeredAt }
+          )
+        : { status: 'armed' }
     const label = STOCK_ALERT_METRIC_LABELS[rule.metric]
     const operator = rule.operator === 'gte' ? '≥' : '≤'
     showRule(
@@ -148,14 +178,14 @@ function stockAlerts(run: Evaluation, state: AppState, stock: WatchStock, live?:
       stock.quoteId,
       label,
       operator + ' ' + formatStockAlertValue(rule.metric, rule.target, currency),
-      {
-        signature,
-        status: rule.enabled ? (rule.status ?? 'armed') : 'disabled',
-        triggeredAt: rule.enabled ? rule.triggeredAt : undefined
-      },
+      { signature, ...alert },
       rule.operator === 'gte' ? 'up' : 'down'
     )
-    const event = update && update.triggered.find((item) => item.rule === rule)
+    const event =
+      sample?.canTrigger &&
+      alert.status === 'triggered' &&
+      update &&
+      update.triggered.find((item) => item.rule === rule)
     if (event) {
       const message = formatStockAlertNotification(event)
       notify(run, id, stock.quoteId, message.title, message.body)
@@ -174,7 +204,7 @@ function stopLossAlert(
   state: AppState,
   stock: WatchStock,
   fresh?: StockQuote,
-  live?: StockQuote
+  sample?: AlertQuote
 ) {
   const rule = normalizeStopLoss(stock.stopLoss)
   if (!rule || (stock.position?.quantity ?? 0) <= 0) return
@@ -210,20 +240,23 @@ function stopLossAlert(
     : input
   const snapshot = evaluateStopLoss(
     watched,
-    live,
+    sample?.quote,
     run.now,
     state.settings.tradingCalendar.markets[market]
   )
   if (!snapshot) return
 
-  const status =
+  const initial: TriggerState = {
+    status: previous?.status ?? 'armed',
+    triggeredAt: previous?.triggeredAt
+  }
+  const next: TriggerState =
     snapshot.reached === null
-      ? (previous?.status ?? 'armed')
+      ? initial
       : snapshot.reached
-        ? 'triggered'
-        : 'armed'
-  const triggeredAt =
-    status === 'triggered' ? (previous?.triggeredAt ?? run.now.toISOString()) : undefined
+        ? { status: 'triggered', triggeredAt: initial.triggeredAt ?? run.now.toISOString() }
+        : { status: 'armed' }
+  const alert = evaluateTransition(sample, initial, next)
   const label = STOP_LOSS_LABELS[rule.mode]
   const price = formatStockAlertValue('price', snapshot.stopPrice, currency)
   showRule(
@@ -234,13 +267,17 @@ function stopLossAlert(
     '≤ ' + price,
     {
       signature,
-      status,
-      triggeredAt,
+      ...alert,
       stopLoss: watched.stopLoss
     },
     'down'
   )
-  if (snapshot.reached && previous?.status !== 'triggered' && snapshot.latest !== null) {
+  if (
+    sample?.canTrigger &&
+    alert.status === 'triggered' &&
+    initial.status !== 'triggered' &&
+    snapshot.latest !== null
+  ) {
     notify(
       run,
       id,
@@ -257,7 +294,7 @@ function tBatchAlerts(
   stock: WatchStock,
   book: StockTradingBook | TTradingAccount,
   batch: TTradingBatch,
-  live?: StockQuote
+  sample?: AlertQuote
 ) {
   if (!batch.alertEnabled && !batch.floatingProfitAlert?.enabled) return
   const market = marketFromQuoteId(stock.quoteId)
@@ -265,7 +302,8 @@ function tBatchAlerts(
   const priceRule = { market, instrumentType: stock.instrumentType }
   const batchTitle = (batch.direction === 'reverse' ? '反 T' : '正 T') + ' #' + batch.sequence
   const trades = getBatchTrades(book, batch)
-  const latest = live?.latest
+  const latest = sample?.quote.latest
+  const cost = calculateTBatchMetrics(batch, trades).averageCost
 
   function planKey(side: TAlertSide, index: number, level: TPlanLevel) {
     return {
@@ -301,16 +339,25 @@ function tBatchAlerts(
       buyLevels: restoreLevels('buy', batch.buyLevels ?? []),
       sellLevels: restoreLevels('sell', batch.sellLevels)
     }
-    const output = live ? applyTAlertTriggers(input, trades, latest, priceRule).batch : input
-    const cost = calculateTBatchMetrics(batch, trades).averageCost
+    const output = sample ? applyTAlertTriggers(input, trades, latest, priceRule).batch : input
     for (const side of ['buy', 'sell'] as const) {
       const before = side === 'buy' ? input.buyLevels : input.sellLevels
       const after = side === 'buy' ? (output.buyLevels ?? []) : output.sellLevels
       after.forEach((level, index) => {
         if (level.quantity <= 0) return
         const { id, signature } = planKey(side, index, level)
-        const status = level.alertStatus ?? 'armed'
         const target = tPlanTargetPrice(cost, side, level.targetPercent, priceRule)
+        const initial: TriggerState = {
+          status: before[index]?.alertStatus ?? 'armed',
+          triggeredAt: before[index]?.triggeredAt
+        }
+        const alert: TriggerState =
+          target === null && initial.status === 'triggered'
+            ? { status: 'armed' }
+            : evaluateTransition(sample, initial, {
+                status: level.alertStatus ?? 'armed',
+                triggeredAt: level.triggeredAt
+              })
         const label =
           batchTitle + ' · ' + (side === 'buy' ? '买入' : '卖出') + '第 ' + (index + 1) + ' 档'
         const price = target === null ? '待计算' : formatStockAlertValue('price', target, currency)
@@ -320,18 +367,15 @@ function tBatchAlerts(
           stock.quoteId,
           label,
           price + ' · ' + level.quantity + ' 股',
-          {
-            signature,
-            status,
-            triggeredAt: level.triggeredAt
-          },
+          { signature, ...alert },
           side === 'buy' ? 'down' : 'up'
         )
         if (
+          sample?.canTrigger &&
           latest != null &&
           target !== null &&
-          status === 'triggered' &&
-          before[index]?.alertStatus !== 'triggered'
+          alert.status === 'triggered' &&
+          initial.status !== 'triggered'
         ) {
           notify(
             run,
@@ -357,7 +401,7 @@ function tBatchAlerts(
     previousStatus === 'loss-triggered'
       ? { ...floating, status: previousStatus, triggeredAt: previous?.triggeredAt }
       : floating
-  const accountId = live && (resolveAccountSelection(state, market) || trades[0]?.accountId)
+  const accountId = sample && (resolveAccountSelection(state, market) || trades[0]?.accountId)
   const account = accountId ? state.securitiesAccounts?.[accountId] : undefined
   const scheme = account && state.feeSchemes?.[account.feeSchemeId]
   const fees =
@@ -365,7 +409,7 @@ function tBatchAlerts(
       ? getAccountTradeFeeContext(state, account.id, stock.quoteId)
       : undefined
   const update =
-    live &&
+    sample &&
     applyTFloatingProfitAlert(
       { ...batch, floatingProfitAlert: input },
       trades,
@@ -374,6 +418,14 @@ function tBatchAlerts(
       stock.instrumentType === 'etf'
     )
   const result = update ? update.batch.floatingProfitAlert! : input
+  const alert: TriggerState =
+    cost === null
+      ? { status: 'armed' }
+      : evaluateTransition(
+          sample,
+          { status: input.status, triggeredAt: input.triggeredAt },
+          { status: result.status, triggeredAt: result.triggeredAt }
+        )
   showRule(
     run,
     id,
@@ -382,9 +434,9 @@ function tBatchAlerts(
     formatMoneyProfit(floating.threshold, currency) +
       ' / ' +
       formatMoneyProfit(-floating.threshold, currency),
-    { signature, status: result.status, triggeredAt: result.triggeredAt }
+    { signature, ...alert }
   )
-  if (update && update.triggered) {
+  if (sample?.canTrigger && update && update.triggered) {
     const message = formatTFloatingProfitAlertNotification({
       quoteId: stock.quoteId,
       name: stock.name,
@@ -410,23 +462,30 @@ export function evaluateMobileAlerts(
     now
   }
   for (const stock of state.watchlist) {
-    const quote = freshIDs.has(stock.quoteId) ? quotes.get(stock.quoteId) : undefined
+    const quote = quotes.get(stock.quoteId)
+    const isFresh = freshIDs.has(stock.quoteId)
     const market = marketFromQuoteId(stock.quoteId)
     const latest = quote?.latest ?? 0
-    const live =
+    const dataTime = Date.parse(quote?.dataAt ?? '')
+    const dataState = stockQuoteDataState(
+      quote,
+      now,
+      state.settings.tradingCalendar.markets[market]
+    )
+    const sample =
       quote &&
       Number.isFinite(latest) &&
       latest > 0 &&
-      stockQuoteDataState(quote, now, state.settings.tradingCalendar.markets[market]) === 'live'
-        ? quote
+      (dataState === 'live' || (isFresh && dataState === 'closed' && dataTime <= now.getTime()))
+        ? { quote, dataTime, canTrigger: isFresh && dataState === 'live' }
         : undefined
-    stockAlerts(run, state, stock, live)
-    stopLossAlert(run, state, stock, quote, live)
+    stockAlerts(run, state, stock, sample)
+    stopLossAlert(run, state, stock, isFresh ? quote : undefined, sample)
 
     const book = state.stockTradingBooks[stock.quoteId]
     if (!book) continue
     for (const batch of getActiveStockTBatches(book)) {
-      tBatchAlerts(run, state, stock, book, batch, live)
+      tBatchAlerts(run, state, stock, book, batch, sample)
     }
   }
   return { alertState: JSON.stringify(run.runtime), alertRules: run.rules, alertEvents: run.events }

@@ -123,7 +123,7 @@ struct StockDetailView: View {
 
     @ViewBuilder
     private var notificationSection: some View {
-        let unread = store.alertHistory.filter { $0.quoteId == stock.id && !$0.isRead }
+        let unread = store.activeUnreadAlerts(for: stock.id)
         if !unread.isEmpty {
             Section("未读通知") {
                 ForEach(unread) { event in
