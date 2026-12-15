@@ -50,8 +50,18 @@ struct StockDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(tint == nil ? .automatic : .hidden, for: .navigationBar)
         .toolbar {
+            if page == .overview && showsLedger {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(value: PortfolioView.Route.alerts(stock.id)) {
+                        Image(systemName: "bell")
+                    }
+                    .accessibilityLabel("个股提醒与通知")
+                }
+            }
             if page == .tPosition && !stock.tradeAccounts.isEmpty {
-                Button("记录成交", systemImage: "plus") { recording = true }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("记录成交", systemImage: "plus") { recording = true }
+                }
             }
         }
         .sheet(isPresented: $recording) {
@@ -92,6 +102,8 @@ struct StockDetailView: View {
             StockChartsView(stock: stock, store: store, paused: recording)
         }
 
+        notificationSection
+
         StockResearchHighlights(research: store.research, quoteId: stock.id)
 
         Section("研究") {
@@ -105,6 +117,19 @@ struct StockDetailView: View {
             }
             NavigationLink("公司行动") {
                 SyncedCorporateActionsView(stock: stock, store: store)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var notificationSection: some View {
+        let unread = store.alertHistory.filter { $0.quoteId == stock.id && !$0.isRead }
+        if !unread.isEmpty {
+            Section("未读通知") {
+                ForEach(unread) { event in
+                    MarketAlertEventRow(event: event)
+                        .accessibilityValue("未读")
+                }
             }
         }
     }
@@ -187,6 +212,13 @@ struct HoldingSummary: View {
         quotePrice(metrics?.holdingCost ?? position.cost, currency: position.currency)
     }
 
+    private var marketValue: String {
+        if let cnyValue = metrics?.cnyMarketValue {
+            return amount(cnyValue, currency: "CNY")
+        }
+        return amount(metrics?.marketValue, currency: position.currency)
+    }
+
     var body: some View {
         Group {
             if prominent {
@@ -213,9 +245,11 @@ struct HoldingSummary: View {
             metric("持仓数量", quantity)
             metric(metrics?.holdingCost == nil ? "账本成本价" : "持仓成本价", cost, alignment: center)
             metric("持仓时间", position.holdingDays.map { $0.formatted() + " 天" } ?? "--", alignment: trailing)
-            profit("今日收益", todayProfit)
-            profit("持仓收益", holdingProfit, font: .callout.weight(.semibold), alignment: center)
-            metric("持仓收益率", percent(holdingProfit.rate), tint: direction(holdingProfit.rate), alignment: trailing)
+            metric("持仓市值", marketValue)
+            metric("持仓收益", holdingProfit.amountText, tint: holdingProfit.tint ?? .primary,
+                   font: .callout.weight(.semibold), alignment: center)
+            metric("持仓收益率", percent(holdingProfit.rate, showsPositiveSign: false),
+                   tint: direction(holdingProfit.rate), alignment: trailing)
         }
     }
 
@@ -281,11 +315,6 @@ struct HoldingSummary: View {
         return Text(text)
             .foregroundStyle(direction(profit.rate))
             .accessibilityLabel(label + " " + text)
-    }
-
-    private func profit(_ label: String, _ profit: HoldingProfit, font: Font = .callout.weight(.medium),
-                        alignment: HorizontalAlignment = .leading) -> some View {
-        metric(label, profit.text, tint: profit.tint ?? .primary, font: font, alignment: alignment)
     }
 
     private func metric(_ label: String, _ value: String, tint: Color = .primary,
