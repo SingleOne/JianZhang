@@ -19,20 +19,7 @@ struct MarketIndexCatalog: Decodable, Sendable {
     let options: [Option]
 }
 
-struct MarketIndexSelection: Codable, Sendable {
-    static let filename = "jianzhang-market-indices.json"
-
-    var version = 1
-    let gistId: String
-    let marketIndexIds: [String]
-    let updatedAt: Int64
-}
-
 struct WatchlistOrder: Codable, Sendable {
-    static let filename = "jianzhang-watchlist-order.json"
-
-    var version = 1
-    let gistId: String
     let quoteIds: [String]
     let updatedAt: Int64
 }

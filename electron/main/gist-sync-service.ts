@@ -1,20 +1,3 @@
-import {
-  MOBILE_TRADE_FILE_PREFIX,
-  type MobileLedgerChange,
-  type MobileWatchlistAdd,
-  type MobileWatchlistPriority
-} from '../../src/lib/mobile-trade-entry'
-import type { MobileAlertEdit } from '../../src/lib/mobile-alert-edit'
-import {
-  applyMarketIndexSelection,
-  MARKET_INDEX_SETTINGS_FILE,
-  parseMarketIndexSelection
-} from '../../src/shared/market-index-sync'
-import {
-  applyWatchlistOrder,
-  parseWatchlistOrder,
-  WATCHLIST_ORDER_FILE
-} from '../../src/shared/watchlist-order'
 import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { clipboard, shell, safeStorage } from 'electron'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
@@ -35,7 +18,6 @@ import {
   type PreparedGitHubGistBackup
 } from './github-gist-crypto'
 import { BROWSER_USER_AGENT } from './http-user-agent'
-import type { JianzhangUserDataBackupDocument } from '../../src/shared/user-data-backup'
 import { getUserDataArchiveMetadata } from './user-data-archive'
 
 interface StoredGistSyncSettings {
@@ -332,21 +314,7 @@ export class GistSyncService {
       if (currentPassword && current.passwordGistId === remote.id && currentPassword !== password) {
         const plainContent = await decryptGitHubGistBackup(remoteContent, currentPassword)
         const encryptedContent = await encryptGitHubGistBackup(plainContent, password)
-        const journalFiles: Record<string, { content: string }> = {}
-        if (this.provider === 'github') {
-          const filenames = this.mobileTradeFileNames(remote.response)
-          filenames.push(
-            ...[MARKET_INDEX_SETTINGS_FILE, WATCHLIST_ORDER_FILE].filter(
-              (name) => remote.response.files?.[name]
-            )
-          )
-          for (const name of filenames) {
-            const encrypted = await this.readGistFile(remote.response, token, name)
-            const plain = await decryptGitHubGistBackup(encrypted, currentPassword)
-            journalFiles[name] = { content: await encryptGitHubGistBackup(plain, password) }
-          }
-        }
-        const updated = await this.updateGist(remote.id, encryptedContent, token, journalFiles)
+        const updated = await this.updateGist(remote.id, encryptedContent, token)
         const saved = this.readSettings()
         const remoteData = this.remoteDataSettings(updated, encryptedContent, plainContent)
         this.writeSettings({
@@ -449,168 +417,25 @@ export class GistSyncService {
       ...this.readSettings(),
       ...remoteData
     })
-    if (this.provider === 'gitee') return { content, version: remote.version }
-
-    const [indexFile, orderFile] = await Promise.all([
-      this.readOptionalSettingsFile(remote, token, MARKET_INDEX_SETTINGS_FILE).catch(
-        () => undefined
-      ),
-      this.readOptionalSettingsFile(remote, token, WATCHLIST_ORDER_FILE).catch(() => undefined)
-    ])
-    const settingsFileHash = (data: string | undefined, name: string) =>
-      data === undefined && remote.response.files?.[name] ? '' : this.fileHash(data ?? '')
-    const indexHash = settingsFileHash(indexFile, MARKET_INDEX_SETTINGS_FILE)
-    const orderHash = settingsFileHash(orderFile, WATCHLIST_ORDER_FILE)
-    const [selection, order] = await Promise.all([
-      this.decodeSettingsFile(indexFile, remote.id, password, parseMarketIndexSelection),
-      this.decodeSettingsFile(orderFile, remote.id, password, parseWatchlistOrder)
-    ])
-    let withSettings = content
-    if (selection || order) {
-      const document = JSON.parse(content) as JianzhangUserDataBackupDocument
-      const ordered = applyWatchlistOrder(document.state, order)
-      const settings = applyMarketIndexSelection(ordered.settings, selection)
-      if (ordered !== document.state || settings !== ordered.settings) {
-        withSettings = JSON.stringify({ ...document, state: { ...ordered, settings } })
-      }
-    }
     return {
-      content: withSettings,
-      version: [remoteData.remoteFileHash, indexHash, orderHash].join(':')
-    }
-  }
-
-  async downloadMobileChanges() {
-    const password = this.requireSyncPassword(this.getSettings())
-    const token = this.requireToken()
-    const gistId = this.readSettings().gistId
-    if (!gistId) throw new Error('请先连接同步 Gist')
-    const remote = await this.getGist(gistId, token)
-    const trades: MobileLedgerChange[] = []
-    const watchlistAdds: MobileWatchlistAdd[] = []
-    const watchlistPriorities: MobileWatchlistPriority[] = []
-    const alertEdits: MobileAlertEdit[] = []
-    for (const name of this.mobileTradeFileNames(remote.response)) {
-      const encrypted = await this.readGistFile(remote.response, token, name)
-      const journal = JSON.parse(await decryptGitHubGistBackup(encrypted, password)) as {
-        version?: unknown
-        gistId?: unknown
-        trades?: MobileLedgerChange[]
-        watchlistAdds?: MobileWatchlistAdd[]
-        watchlistPriorities?: MobileWatchlistPriority[]
-        alertEdits?: MobileAlertEdit[]
-      }
-      if (
-        (journal.version !== 1 && journal.version !== 2) ||
-        typeof journal.gistId !== 'string' ||
-        journal.gistId.toLowerCase() !== gistId.toLowerCase() ||
-        !Array.isArray(journal.trades) ||
-        journal.trades.some(
-          (trade) =>
-            !trade ||
-            typeof trade.id !== 'string' ||
-            typeof trade.quoteId !== 'string' ||
-            (trade.action !== undefined &&
-              (journal.version !== 2 || !['edit', 'withdraw', 'settle'].includes(trade.action)))
-        ) ||
-        (journal.watchlistAdds !== undefined &&
-          (!Array.isArray(journal.watchlistAdds) ||
-            journal.watchlistAdds.some(
-              (item) =>
-                !item ||
-                item.action !== 'watchlist-add' ||
-                typeof item.id !== 'string' ||
-                typeof item.quoteId !== 'string'
-            ))) ||
-        (journal.watchlistPriorities !== undefined &&
-          (!Array.isArray(journal.watchlistPriorities) ||
-            journal.watchlistPriorities.some(
-              (item) =>
-                !item ||
-                item.action !== 'watchlist-priority' ||
-                typeof item.id !== 'string' ||
-                typeof item.quoteId !== 'string' ||
-                typeof item.recordedAt !== 'string' ||
-                typeof item.isPriority !== 'boolean'
-            ))) ||
-        (journal.alertEdits !== undefined &&
-          (!Array.isArray(journal.alertEdits) ||
-            journal.alertEdits.some(
-              (item) =>
-                !item ||
-                item.action !== 'alert-edit' ||
-                typeof item.id !== 'string' ||
-                typeof item.quoteId !== 'string' ||
-                typeof item.recordedAt !== 'string' ||
-                !item.change ||
-                !['condition', 'stopLoss', 'batch'].includes(item.change.kind)
-            )))
-      ) {
-        throw new Error('Gist 中有无法识别的手机账本变更')
-      }
-      watchlistAdds.push(...(journal.watchlistAdds ?? []))
-      watchlistPriorities.push(...(journal.watchlistPriorities ?? []))
-      alertEdits.push(...(journal.alertEdits ?? []))
-      trades.push(...journal.trades)
-    }
-    const [indexFile, orderFile] = await Promise.all([
-      this.readOptionalSettingsFile(remote, token, MARKET_INDEX_SETTINGS_FILE).catch(
-        () => undefined
-      ),
-      this.readOptionalSettingsFile(remote, token, WATCHLIST_ORDER_FILE).catch(() => undefined)
-    ])
-    const [marketIndexSelection, watchlistOrder] = await Promise.all([
-      this.decodeSettingsFile(indexFile, remote.id, password, parseMarketIndexSelection),
-      this.decodeSettingsFile(orderFile, remote.id, password, parseWatchlistOrder)
-    ])
-    return {
-      trades: [
-        ...watchlistAdds,
-        ...trades,
-        ...watchlistPriorities.sort((left, right) =>
-          left.recordedAt.localeCompare(right.recordedAt)
-        ),
-        ...alertEdits.sort((left, right) => left.recordedAt.localeCompare(right.recordedAt))
-      ],
-      marketIndexSelection,
-      ...(watchlistOrder ? { watchlistOrder } : {})
+      content,
+      version: this.provider === 'github' ? remoteData.remoteFileHash : remote.version
     }
   }
 
   async assertRestoreVersion(version: string): Promise<void> {
-    const [backupVersion, indexHash, orderHash] =
-      this.provider === 'github' ? version.split(':') : [version]
     const settings = await this.refreshGist()
-    const remoteVersion =
+    const currentVersion =
       this.provider === 'github' ? settings.remoteFileHash : settings.remoteVersion
-    if (!settings.gistId || remoteVersion !== backupVersion) {
+    if (!settings.gistId || currentVersion !== version) {
       throw new Error(`${this.platformName} Gist 远程版本已经变化，请重新恢复`)
-    }
-    if (indexHash || orderHash) {
-      const token = this.requireToken()
-      const remote = await this.getGist(settings.gistId, token)
-      const [backup, indices, order] = await Promise.all([
-        this.readGistContent(remote, token),
-        indexHash
-          ? this.readOptionalSettingsFile(remote, token, MARKET_INDEX_SETTINGS_FILE)
-          : undefined,
-        orderHash ? this.readOptionalSettingsFile(remote, token, WATCHLIST_ORDER_FILE) : undefined
-      ])
-      if (
-        this.fileHash(backup) !== backupVersion ||
-        (indexHash && this.fileHash(indices ?? '') !== indexHash) ||
-        (orderHash && this.fileHash(order ?? '') !== orderHash)
-      ) {
-        throw new Error('GitHub Gist 远程版本已经变化，请重新恢复')
-      }
     }
   }
 
   commitRestore(version: string): void {
-    const [backupVersion] = this.provider === 'github' ? version.split(':') : [version]
     const saved = this.readSettings()
-    const remoteVersion = this.provider === 'github' ? saved.remoteFileHash : saved.remoteVersion
-    if (!saved.gistId || remoteVersion !== backupVersion) {
+    const currentVersion = this.provider === 'github' ? saved.remoteFileHash : saved.remoteVersion
+    if (!saved.gistId || currentVersion !== version) {
       throw new Error(`${this.platformName} Gist 远程版本已经变化，请重新恢复`)
     }
     this.writeSettings({
@@ -725,17 +550,12 @@ export class GistSyncService {
     return this.completeMutation((await response.json()) as GistResponse, token)
   }
 
-  private async updateGist(
-    gistId: string,
-    content: string,
-    token: string,
-    additionalFiles: Record<string, { content: string }> = {}
-  ): Promise<RemoteGist> {
+  private async updateGist(gistId: string, content: string, token: string): Promise<RemoteGist> {
     const response = await this.request(`/gists/${encodeURIComponent(gistId)}`, token, {
       method: 'PATCH',
       body: {
         description: GIST_DESCRIPTION,
-        files: { ...additionalFiles, [GIST_FILE_NAME]: { content } }
+        files: { [GIST_FILE_NAME]: { content } }
       }
     })
     if (!response.ok) throw await this.apiError(response, `更新 ${this.platformName} Gist 失败`)
@@ -777,46 +597,12 @@ export class GistSyncService {
     return gist.content ?? this.readGistFile(gist.response, token)
   }
 
-  private mobileTradeFileNames(gist: GistResponse): string[] {
-    return Object.keys(gist.files ?? {})
-      .filter(
-        (name) =>
-          name.startsWith(MOBILE_TRADE_FILE_PREFIX) &&
-          /^[a-f0-9-]{36}\.json$/.test(name.slice(MOBILE_TRADE_FILE_PREFIX.length))
-      )
-      .sort()
-  }
-
-  private async readOptionalSettingsFile(gist: RemoteGist, token: string, name: string) {
-    if (gist.response.files?.[name]) return this.readGistFile(gist.response, token, name)
-    return undefined
-  }
-
-  private async decodeSettingsFile<T>(
-    content: string | undefined,
-    gistId: string,
-    password: string,
-    parse: (content: string, gistId: string) => T | undefined
-  ) {
-    if (!content) return undefined
-    try {
-      return parse(await decryptGitHubGistBackup(content, password), gistId)
-    } catch {
-      // A damaged settings file can be replaced independently of the encrypted ledger.
-      return undefined
-    }
-  }
-
   private fileHash(content: string): string {
     return createHash('sha256').update(content, 'utf8').digest('hex')
   }
 
-  private async readGistFile(
-    gist: GistResponse,
-    token: string,
-    name = GIST_FILE_NAME
-  ): Promise<string> {
-    const file = gist.files?.[name]
+  private async readGistFile(gist: GistResponse, token: string): Promise<string> {
+    const file = gist.files?.[GIST_FILE_NAME]
     if (!file) throw new Error(`${this.platformName} Gist 中缺少见涨同步文件`)
     if (!gist.truncated && !file.truncated && typeof file.content === 'string') return file.content
     if (!file.raw_url) throw new Error(`${this.platformName} Gist 没有返回用户数据下载地址`)
@@ -861,7 +647,7 @@ export class GistSyncService {
     if (hash || !version || version === gist.version || !/^[a-f0-9]{40}$/i.test(version)) {
       return hash
     }
-    // Recover the backup file from the legacy revision if a phone already added a journal.
+    // Older settings recorded the Gist revision without the backup file hash.
     try {
       const response = await this.request(
         `/gists/${encodeURIComponent(gist.id)}/${encodeURIComponent(version)}`,

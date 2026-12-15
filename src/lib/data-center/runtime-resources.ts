@@ -128,12 +128,6 @@ export function createRuntimeResources(
         () => transport.uploadUserDataToGist(provider, expectedRemoteVersion),
         () => transport.getGistSyncSettings(provider)
       ),
-    importMobileTrades: () =>
-      gistWrite(
-        'github',
-        () => transport.importMobileTrades(),
-        () => transport.getGistSyncSettings('github')
-      ),
     downloadUserDataFromGist: (provider: GistSyncProvider) =>
       gistWrite(
         provider,

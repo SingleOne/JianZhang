@@ -207,7 +207,6 @@ export function createDataCenter(transport: StockDesktopApi, initialState: AppSt
     saveGistSyncPassword: runtime.saveGistSyncPassword,
     disconnectSyncGist: runtime.disconnectSyncGist,
     uploadUserDataToGist: runtime.uploadUserDataToGist,
-    importMobileTrades: runtime.importMobileTrades,
     downloadUserDataFromGist: runtime.downloadUserDataFromGist,
     applyGistRestore: runtime.applyGistRestore,
     getCompletionNotifications: completionNotifications.get,

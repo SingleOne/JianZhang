@@ -1,4 +1,3 @@
-import type { MobileTradeImportResult } from '../lib/mobile-trade-entry'
 import {
   BUILT_IN_MARKET_CALENDAR_END_YEARS,
   builtInMarketCalendar,
@@ -2546,7 +2545,6 @@ export interface AppSettings {
   priorityRefreshSeconds: number
   regularRefreshSeconds: number
   marketIndexIds: MarketIndexId[]
-  marketIndexChangedAt?: number
   watchlistOrderChangedAt?: number
   startWithWindows: boolean
   minimizeToTray: boolean
@@ -2797,11 +2795,6 @@ export function normalizeAppSettings(settings: Partial<AppSettings> | undefined)
     autoRefreshQuotes: settings?.autoRefreshQuotes ?? DEFAULT_APP_SETTINGS.autoRefreshQuotes,
     autoRefreshQuoteScope: settings?.autoRefreshQuoteScope === 'priority' ? 'priority' : 'all',
     marketIndexIds: normalizeMarketIndexIds(settings?.marketIndexIds),
-    ...(typeof settings?.marketIndexChangedAt === 'number' &&
-    Number.isSafeInteger(settings.marketIndexChangedAt) &&
-    settings.marketIndexChangedAt > 0
-      ? { marketIndexChangedAt: settings.marketIndexChangedAt }
-      : {}),
     ...(typeof settings?.watchlistOrderChangedAt === 'number' &&
     Number.isSafeInteger(settings.watchlistOrderChangedAt) &&
     settings.watchlistOrderChangedAt > 0
@@ -3211,7 +3204,6 @@ export interface StockDesktopApi {
     provider: GistSyncProvider,
     expectedRemoteVersion: string | null
   ) => Promise<GistSyncUploadResult>
-  importMobileTrades: () => Promise<MobileTradeImportResult>
   downloadUserDataFromGist: (provider: GistSyncProvider) => Promise<ConfigImportResult>
   applyGistRestore: (importId: string, source: GistSyncBackupSource) => Promise<void>
   hideWindow: () => Promise<void>

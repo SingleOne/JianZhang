@@ -1184,9 +1184,6 @@ const demoApi: StockDesktopApi = {
   async uploadUserDataToGist() {
     throw new Error('Gist 同步仅在桌面版中可用')
   },
-  async importMobileTrades() {
-    throw new Error('手机成交同步仅在见涨桌面端可用')
-  },
   async downloadUserDataFromGist() {
     throw new Error('Gist 同步仅在桌面版中可用')
   },

@@ -24,11 +24,7 @@ final class PortfolioStore {
     private(set) var marketIndexSelectionError: String?
 
     var selectedMarketIndexIDs: [String] {
-        if let selection = snapshot?.marketIndexSelection,
-           selection.updatedAt > (portfolio?.marketIndexChangedAt ?? 0) {
-            return selection.marketIndexIds
-        }
-        return portfolio?.marketIndexIds ?? marketIndexCatalog?.defaults ?? []
+        portfolio?.marketIndexIds ?? marketIndexCatalog?.defaults ?? []
     }
 
     var marketIndices: [MarketQuoteTarget] {
@@ -54,16 +50,18 @@ final class PortfolioStore {
         let gistID: String
         var ledger: String
         var research: String?
-        var marketIndexSelection: MarketIndexSelection?
-        var watchlistOrder: WatchlistOrder?
         var pendingWatchlistOrder: WatchlistOrder?
         var tag: String?
         var quotes: [MarketQuote]
         var pendingTrades: [MobileLedgerChange]?
-        var publishedTradeIDs: [String]?
-        var deviceID: String?
         var alertState: String?
         var alertHistory: [MarketAlertEvent]?
+
+        mutating func updateBackup(_ result: GistBackup.Download) {
+            ledger = result.ledger
+            research = result.research
+            tag = result.tag
+        }
     }
 
     private var snapshot: Snapshot?
@@ -142,10 +140,6 @@ final class PortfolioStore {
     var ledgerSyncError: String? { ledgerError }
     var hasPendingWatchlistOrder: Bool { snapshot?.pendingWatchlistOrder != nil }
     var pendingTrades: [MobileLedgerChange] { snapshot?.pendingTrades ?? [] }
-    var publishedTradeCount: Int {
-        let published = Set(snapshot?.publishedTradeIDs ?? [])
-        return pendingTrades.filter { published.contains($0.id) }.count
-    }
 
     func restore() async {
         guard snapshot == nil || needsConnectionRestore else { return }
@@ -188,12 +182,7 @@ final class PortfolioStore {
             throw MobileError.message("Gist 没有返回备份内容")
         }
         var updated = existing ?? Snapshot(gistID: configuration.gistID, ledger: result.ledger, tag: nil, quotes: [])
-        if credentials?.password != configuration.password { updated.publishedTradeIDs = [] }
-        updated.ledger = result.ledger
-        updated.research = result.research
-        updated.marketIndexSelection = result.marketIndexSelection
-        updated.watchlistOrder = result.watchlistOrder
-        updated.tag = result.tag
+        updated.updateBackup(result)
         var connected = connection
         connected.credentials = configuration
         try connected.save()
@@ -301,10 +290,9 @@ final class PortfolioStore {
         let current = portfolio.stocks.map(\.id)
         let ordered = try await kernel.orderWatchlistIds(current, requested: requested)
         guard ordered != current else { return }
-        let revision = max(portfolio.watchlistOrderChangedAt ?? 0, snapshot.watchlistOrder?.updatedAt ?? 0,
-                           snapshot.pendingWatchlistOrder?.updatedAt ?? 0)
+        let revision = max(portfolio.watchlistOrderChangedAt ?? 0, snapshot.pendingWatchlistOrder?.updatedAt ?? 0)
         snapshot.pendingWatchlistOrder = WatchlistOrder(
-            gistId: snapshot.gistID, quoteIds: ordered,
+            quoteIds: ordered,
             updatedAt: max(Int64(Date().timeIntervalSince1970 * 1000), revision + 1)
         )
         try await apply(snapshot)
@@ -331,24 +319,14 @@ final class PortfolioStore {
         guard let credentials, let account = connection.account else {
             throw MobileError.message("请先登录 GitHub 并连接 Gist")
         }
-        // A new backup can invalidate the phone's saved password or carry a newer selection.
-        try await refreshLedger(credentials, account: account)
         guard var snapshot, let marketIndexCatalog else {
             throw MobileError.message("尚未读取指数选项")
         }
-        let selection = MarketIndexSelection(
-            gistId: credentials.gistID,
-            marketIndexIds: marketIndexCatalog.options.map(\.id).filter { ids.contains($0) },
-            updatedAt: max(Int64(Date().timeIntervalSince1970 * 1000),
-                           max(portfolio?.marketIndexChangedAt ?? 0, snapshot.marketIndexSelection?.updatedAt ?? 0) + 1)
-        )
-        try await GistBackup(kernel: kernel).uploadMarketIndexSelection(
-            selection, credentials: credentials, account: account
-        )
-        snapshot.marketIndexSelection = selection
-        snapshot.tag = nil
-        try save(snapshot)
-        self.snapshot = snapshot
+        let selection = marketIndexCatalog.options.map(\.id).filter { ids.contains($0) }
+        let result = try await GistBackup(kernel: kernel).uploadChanges(
+            credentials, account: account, marketIndexIds: selection)
+        snapshot.updateBackup(result)
+        try await apply(snapshot)
     }
 
     func runAutomaticMarketIndices(interval: Double) async {
@@ -484,25 +462,21 @@ final class PortfolioStore {
         let entry = try await kernel.prepareTrade(json, ledger: snapshot.ledger, pending: previous,
                                                   quotes: snapshot.quotes)
         snapshot.pendingTrades = previous + [entry]
-        if snapshot.deviceID == nil { snapshot.deviceID = UUID().uuidString.lowercased() }
         try await apply(snapshot)
     }
 
     func uploadPendingTrades() async throws {
-        guard let credentials, !isRefreshing else { throw MobileError.message("账本正在更新，请重试") }
-        guard let account = connection.account else { throw MobileError.message("请先登录 GitHub") }
-        isRefreshing = true
+        try await lockLedger()
         defer { isRefreshing = false }
-        try await refreshLedger(credentials, account: account)
+        guard let credentials else { throw MobileError.message("请先连接 Gist 同步账本") }
+        guard let account = connection.account else { throw MobileError.message("请先登录 GitHub") }
+        guard var snapshot, !pendingTrades.isEmpty || hasPendingWatchlistOrder else { return }
+        let result = try await GistBackup(kernel: kernel).uploadChanges(
+            credentials, account: account, trades: pendingTrades, watchlistOrder: snapshot.pendingWatchlistOrder)
+        snapshot.updateBackup(result)
+        snapshot.pendingWatchlistOrder = nil
+        try await apply(snapshot)
         ledgerError = nil
-        guard var snapshot, let deviceID = snapshot.deviceID, !pendingTrades.isEmpty else { return }
-        let trades = pendingTrades
-        try await GistBackup(kernel: kernel).uploadTrades(
-            trades, deviceID: deviceID, credentials: credentials, account: account
-        )
-        snapshot.publishedTradeIDs = trades.map(\.id)
-        try save(snapshot)
-        self.snapshot = snapshot
     }
 
     private func refreshLedger(_ credentials: GistCredentials, account: GitHubAccount,
@@ -516,11 +490,7 @@ final class PortfolioStore {
             credentials, account: account, previousTag: previousTag
         ) else { return }
         var updated = snapshot ?? Snapshot(gistID: credentials.gistID, ledger: result.ledger, tag: nil, quotes: [])
-        updated.ledger = result.ledger
-        updated.research = result.research
-        updated.marketIndexSelection = result.marketIndexSelection
-        updated.watchlistOrder = result.watchlistOrder
-        updated.tag = result.tag
+        updated.updateBackup(result)
         try await apply(updated)
     }
 
@@ -528,15 +498,15 @@ final class PortfolioStore {
         guard var snapshot, snapshot.gistID == credentials.gistID, let order = snapshot.pendingWatchlistOrder else {
             return
         }
-        let remoteRevision = max(portfolio?.watchlistOrderChangedAt ?? 0, snapshot.watchlistOrder?.updatedAt ?? 0)
-        if order.updatedAt > remoteRevision {
-            try await GistBackup(kernel: kernel).uploadWatchlistOrder(order, credentials: credentials, account: account)
-            snapshot.watchlistOrder = order
-            snapshot.tag = nil
-        }
+        guard !pendingTrades.contains(where: { change in
+            if case .watchlistAdd(let add) = change { return order.quoteIds.contains(add.quoteId) }
+            return false
+        }) else { return }
+        let result = try await GistBackup(kernel: kernel).uploadChanges(
+            credentials, account: account, watchlistOrder: order)
+        snapshot.updateBackup(result)
         snapshot.pendingWatchlistOrder = nil
-        try save(snapshot)
-        self.snapshot = snapshot
+        try await apply(snapshot)
     }
 
     func synchronizeLedger(ignoreTag: Bool = false) async {
@@ -693,11 +663,10 @@ final class PortfolioStore {
 
     private func apply(_ next: Snapshot, freshQuoteIds: Set<String> = []) async throws {
         var updated = next
-        let order = [next.watchlistOrder, next.pendingWatchlistOrder].compactMap { $0 }
-            .max { $0.updatedAt < $1.updatedAt }
         let display = try await kernel.evaluate(
             next.ledger, quotes: next.quotes, pending: next.pendingTrades ?? [],
-            alertState: next.alertState ?? "{}", freshQuoteIds: freshQuoteIds, watchlistOrder: order
+            alertState: next.alertState ?? "{}", freshQuoteIds: freshQuoteIds,
+            watchlistOrder: next.pendingWatchlistOrder
         )
         updated.alertState = display.alertState
         let priorEvents = next.alertHistory ?? []
@@ -708,7 +677,6 @@ final class PortfolioStore {
         }
         let confirmed = Set(display.acknowledgedTradeIDs)
         updated.pendingTrades?.removeAll { confirmed.contains($0.id) }
-        updated.publishedTradeIDs?.removeAll { confirmed.contains($0) }
         try Task.checkCancellation()
         try save(updated)
         if snapshot?.ledger != updated.ledger || pendingTrades.map(\.id) != (updated.pendingTrades ?? []).map(\.id) {

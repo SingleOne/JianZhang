@@ -209,17 +209,6 @@ function GistConnection({
                   : '已绑定同步 Gist'
                 : '首次上传时自动创建同步 Gist'}
           </div>
-          {provider === 'github' ? (
-            <div className="gist-sync-actions">
-              <AppButton
-                variant="plain"
-                disabled={disabled || !settings.gistId || !settings.syncPasswordReady}
-                onClick={() => void sync.importMobileTrades()}
-              >
-                {sync.backupAction === 'import-mobile' ? '导入中…' : '导入手机变更'}
-              </AppButton>
-            </div>
-          ) : null}
         </>
       ) : provider === 'github' ? (
         <>

@@ -1,8 +1,21 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { MARKET_INDEX_SETTINGS_FILE } from '../../src/shared/market-index-sync'
-import { WATCHLIST_ORDER_FILE } from '../../src/shared/watchlist-order'
+import { updateMobileBackup } from '../../mobile/Kernel/gist-backup'
+import {
+  applyMobileTrade,
+  prepareMobileTrade,
+  type MobileWatchlistAdd
+} from '../../src/lib/mobile-trade-entry'
+import {
+  DEFAULT_APP_SETTINGS,
+  DEFAULT_WATCHLIST_COLUMN_ORDER,
+  WATCHLIST_COLUMN_ORDER_VERSION
+} from '../../src/shared/types'
+import {
+  createUserDataBackupDocument,
+  parseUserDataBackupDocument
+} from '../../src/shared/user-data-backup'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   decryptGitHubGistBackup,
@@ -26,6 +39,7 @@ vi.mock('electron', () => ({
 }))
 
 import { GistSyncService } from './gist-sync-service'
+import { getUserDataArchiveMetadata } from './user-data-archive'
 
 interface FakeGist {
   id: string
@@ -38,6 +52,42 @@ interface FakeGist {
 }
 
 const directories: string[] = []
+
+function backupDocument() {
+  return createUserDataBackupDocument(
+    {
+      watchlist: [
+        {
+          quoteId: '1.600001',
+          code: '600001',
+          name: '邯郸钢铁',
+          marketLabel: '沪A',
+          showInTaskbar: false,
+          isPriority: false,
+          showRadarSignals: false
+        }
+      ],
+      watchlistGroups: [],
+      stockTrackingProfiles: {},
+      settings: structuredClone(DEFAULT_APP_SETTINGS),
+      columnOrder: [...DEFAULT_WATCHLIST_COLUMN_ORDER],
+      columnOrderVersion: WATCHLIST_COLUMN_ORDER_VERSION,
+      stockTradingBooks: {},
+      corporateActionApplications: {}
+    },
+    '20.11.0',
+    [{ path: 'modules/ai/settings.json', content: '{}' }],
+    { openai: 'test-key' }
+  )
+}
+
+const mobileAdd: MobileWatchlistAdd = {
+  action: 'watchlist-add',
+  id: '00000000-1111-2222-3333-000000000012',
+  quoteId: '1.600000',
+  recordedAt: '2026-08-18T00:00:00.000Z',
+  stock: { quoteId: '1.600000', code: '600000', name: '浦发银行', instrumentType: 'stock' }
+}
 
 function response(value: unknown, status = 200): Response {
   return {
@@ -109,11 +159,8 @@ function installGitHubApi() {
       const body = JSON.parse(String(init?.body)) as {
         files: Record<string, { content: string }>
       }
-      const updated = updateGist(body.files['jianzhang-user-data.json'].content)
-      for (const [name, file] of Object.entries(body.files)) {
-        updated.files[name] = { ...file, truncated: false }
-      }
-      return response(updated)
+      expect(Object.keys(body.files)).toEqual(['jianzhang-user-data.json'])
+      return response(updateGist(body.files['jianzhang-user-data.json'].content))
     }
     if (url === 'https://api.github.com/gists/gist-1') {
       return gist ? response(gist) : response({ message: 'Not Found' }, 404)
@@ -125,19 +172,10 @@ function installGitHubApi() {
     fetchMock,
     getGist: () => gist,
     replaceRemoteBackup: updateGist,
-    writeMobileJournal: (filename: string, content: string) => {
+    writeGistFile: (filename: string, content: string) => {
       if (!gist) throw new Error('Gist has not been created')
       const updated = updateGist(gist.files['jianzhang-user-data.json'].content)
       updated.files[filename] = { content, truncated: false }
-    },
-    writeUnreadableMobileFile: (filename: string) => {
-      if (!gist) throw new Error('Gist has not been created')
-      const updated = updateGist(gist.files['jianzhang-user-data.json'].content)
-      updated.files[filename] = {
-        content: '',
-        truncated: true,
-        raw_url: 'https://gist.githubusercontent.com/unavailable'
-      }
     }
   }
 }
@@ -256,7 +294,7 @@ describe('GistSyncService', () => {
     await expect(service.upload('{"version":2}', 0)).rejects.toThrow('远程备份已由其他设备更新')
   })
 
-  it('allows backup restore and upload when only a mobile journal changes', async () => {
+  it('checks only the backup file when another Gist file changes', async () => {
     const api = installGitHubApi()
     const service = new GistSyncService(temporaryDirectory(), 'client-id')
     await completeAuthorization(service)
@@ -264,30 +302,27 @@ describe('GistSyncService', () => {
     await service.saveSyncPassword('sync-password')
     await service.upload('{"version":1}', 0)
     const download = await service.download()
-    const journal = 'jianzhang-mobile-trades-00000000-1111-2222-3333-000000000001.json'
-
-    api.writeMobileJournal(journal, 'encrypted-journal')
+    api.writeGistFile('notes.txt', 'unrelated content')
 
     await service.assertRestoreVersion(download.version)
     service.commitRestore(download.version)
     expect(service.getSettings().requiresRemoteRestore).toBe(false)
     await service.upload('{"version":2}', 0, service.getSettings().remoteFileHash)
-    expect(api.getGist()?.files[journal].content).toBe('encrypted-journal')
+    expect(api.getGist()?.files['notes.txt'].content).toBe('unrelated content')
   })
 
-  it('downloads watchlist additions before trades and priority changes', async () => {
+  it('restores a mobile update from the shared backup', async () => {
     const api = installGitHubApi()
     const service = new GistSyncService(temporaryDirectory(), 'client-id')
     await completeAuthorization(service)
     await service.refreshGist()
     await service.saveSyncPassword('sync-password')
-    await service.upload('{"version":1}', 0)
-
-    const quoteId = '1.600000'
-    const recordedAt = '2026-08-18T00:00:00.000Z'
-    const trade = {
-      id: '00000000-1111-2222-3333-000000000011',
-      quoteId,
+    const document = backupDocument()
+    await service.upload(JSON.stringify(document), 0)
+    const base = applyMobileTrade(parseUserDataBackupDocument(document).state, mobileAdd)
+    const trade = prepareMobileTrade(base, {
+      id: '00000000-1111-2222-3333-000000000013',
+      quoteId: mobileAdd.quoteId,
       accountId: 'default:CN',
       side: 'buy',
       purpose: 'base',
@@ -295,150 +330,42 @@ describe('GistSyncService', () => {
       quantity: 100,
       fees: 5,
       tradedAt: '2026-08-18T10:00',
-      recordedAt,
-      baseFingerprint: '0000000000000000',
+      recordedAt: '2026-08-18T02:00:00.000Z',
       note: ''
-    }
-    const add = {
-      action: 'watchlist-add',
-      id: '00000000-1111-2222-3333-000000000012',
-      quoteId,
-      recordedAt,
-      stock: { quoteId, code: '600000', name: '浦发银行', instrumentType: 'stock' }
-    }
-    const priority = {
-      action: 'watchlist-priority',
-      id: '00000000-1111-2222-3333-000000000013',
-      quoteId,
-      recordedAt,
-      isPriority: true
-    }
-    const alertEdit = {
-      action: 'alert-edit',
-      id: '00000000-1111-2222-3333-000000000014',
-      quoteId,
-      recordedAt,
-      change: {
-        kind: 'condition',
-        condition: { id: 'rule-1', metric: 'price', operator: 'gte', target: 12, enabled: true }
+    })
+    const changes = JSON.stringify({
+      trades: [mobileAdd, trade],
+      marketIndexIds: [],
+      watchlistOrder: {
+        quoteIds: [mobileAdd.quoteId, '1.600001'],
+        updatedAt: 100
       }
-    }
-    const gistId = 'gist-1'
-    api.writeMobileJournal(
-      'jianzhang-mobile-trades-00000000-1111-2222-3333-000000000001.json',
-      await encryptGitHubGistBackup(
-        JSON.stringify({ version: 1, gistId, trades: [trade] }),
-        'sync-password'
-      )
-    )
-    api.writeMobileJournal(
-      'jianzhang-mobile-trades-00000000-1111-2222-3333-000000000002.json',
-      await encryptGitHubGistBackup(
-        JSON.stringify({
-          version: 1,
-          gistId,
-          trades: [],
-          watchlistAdds: [add],
-          watchlistPriorities: [priority],
-          alertEdits: [alertEdit]
-        }),
-        'sync-password'
-      )
-    )
-
-    await expect(service.downloadMobileChanges()).resolves.toMatchObject({
-      trades: [add, trade, priority, alertEdit]
     })
-  })
-
-  it('merges encrypted mobile index preferences and keeps the backup baseline independent', async () => {
-    const api = installGitHubApi()
-    const service = new GistSyncService(temporaryDirectory(), 'client-id')
-    await completeAuthorization(service)
-    await service.refreshGist()
-    await service.saveSyncPassword('sync-password')
-    const original = {
-      state: { settings: { marketIndexIds: ['shanghai'] }, stockTradingBooks: { saved: true } }
+    const updated = JSON.parse(updateMobileBackup(JSON.stringify(document), changes)) as {
+      content: string
     }
-    await service.upload(JSON.stringify(original), 0)
-    const backupBefore = api.getGist()?.files['jianzhang-user-data.json'].content
-    const preview = await service.download()
-    const selection = { version: 1, gistId: 'gist-1', marketIndexIds: [], updatedAt: 200 }
-    const indexFile = await encryptGitHubGistBackup(JSON.stringify(selection), 'sync-password')
-    api.writeMobileJournal(MARKET_INDEX_SETTINGS_FILE, indexFile)
+    const mobileDocument = JSON.parse(updated.content)
+    expect(
+      mobileDocument.state.watchlist.map((stock: { quoteId: string }) => stock.quoteId)
+    ).toEqual([mobileAdd.quoteId, '1.600001'])
+    expect(
+      mobileDocument.state.stockTradingBooks[mobileAdd.quoteId].accounts['default:CN'].position
+        .quantity
+    ).toBe(100)
+    expect(mobileDocument.state.settings.marketIndexIds).toEqual([])
+    expect(mobileDocument.state.settings.showTaskbarTicker).toBe(
+      document.state.settings.showTaskbarTicker
+    )
+    expect(mobileDocument.files).toEqual(document.files)
+    expect(mobileDocument.aiApiKeys).toEqual(document.aiApiKeys)
 
-    expect(api.getGist()?.files['jianzhang-user-data.json'].content).toBe(backupBefore)
-    await expect(service.downloadMobileChanges()).resolves.toEqual({
-      trades: [],
-      marketIndexSelection: selection
-    })
-    await expect(service.assertRestoreVersion(preview.version)).rejects.toThrow('远程版本已经变化')
+    api.replaceRemoteBackup(await encryptGitHubGistBackup(updated.content, 'sync-password'))
     const restored = await service.download()
-    expect(JSON.parse(restored.content).state).toEqual({
-      ...original.state,
-      settings: { marketIndexIds: [], marketIndexChangedAt: 200 }
-    })
-    await service.assertRestoreVersion(restored.version)
-    service.commitRestore(restored.version)
-
-    const newerDesktop = {
-      ...original,
-      state: {
-        ...original.state,
-        settings: { marketIndexIds: ['nasdaq', 'sp500'], marketIndexChangedAt: 201 }
-      }
-    }
-    await service.upload(JSON.stringify(newerDesktop), 0)
-    expect(api.getGist()?.files[MARKET_INDEX_SETTINGS_FILE].content).toBe(indexFile)
-    expect(JSON.parse((await service.download()).content)).toEqual(newerDesktop)
-
-    api.writeUnreadableMobileFile(MARKET_INDEX_SETTINGS_FILE)
-    const recovered = await service.download()
-    expect(JSON.parse(recovered.content)).toEqual(newerDesktop)
-    await expect(service.assertRestoreVersion(recovered.version)).resolves.toBeUndefined()
-    await expect(service.downloadMobileChanges()).resolves.toMatchObject({ trades: [] })
-  })
-
-  it('restores encrypted mobile watchlist order and preserves newer desktop ordering', async () => {
-    const api = installGitHubApi()
-    const service = new GistSyncService(temporaryDirectory(), 'client-id')
-    await completeAuthorization(service)
-    await service.refreshGist()
-    await service.saveSyncPassword('sync-password')
-
-    const watchlist = ['1.600000', '1.600001', '0.000001'].map((quoteId) => ({ quoteId }))
-    const original = { state: { watchlist, settings: {} } }
-    await service.upload(JSON.stringify(original), 0)
-    const beforeOrder = await service.download()
-    const order = {
-      version: 1,
-      gistId: 'gist-1',
-      quoteIds: ['0.000001', 'removed', '1.600000'],
-      updatedAt: 100
-    }
-    api.writeMobileJournal(
-      WATCHLIST_ORDER_FILE,
-      await encryptGitHubGistBackup(JSON.stringify(order), 'sync-password')
+    expect(restored.content).toBe(updated.content)
+    expect(JSON.parse(restored.content).state.mobileTradeReceipts).toEqual([mobileAdd.id, trade.id])
+    expect(service.getSettings().remoteDataVersion).toBe(
+      getUserDataArchiveMetadata(updated.content).version
     )
-
-    await expect(service.assertRestoreVersion(beforeOrder.version)).rejects.toThrow(
-      '远程版本已经变化'
-    )
-    await expect(service.downloadMobileChanges()).resolves.toMatchObject({ watchlistOrder: order })
-    const restored = await service.download()
-    expect(JSON.parse(restored.content).state).toEqual({
-      watchlist: [watchlist[2], watchlist[1], watchlist[0]],
-      settings: { watchlistOrderChangedAt: 100 }
-    })
-    await service.assertRestoreVersion(restored.version)
-    service.commitRestore(restored.version)
-
-    await service.saveSyncPassword('new-password')
-    await expect(service.downloadMobileChanges()).resolves.toMatchObject({ watchlistOrder: order })
-
-    const desktop = { state: { watchlist, settings: { watchlistOrderChangedAt: 101 } } }
-    await service.upload(JSON.stringify(desktop), 0)
-    expect(JSON.parse((await service.download()).content)).toEqual(desktop)
   })
 
   it('rejects a restore when the backup file changes after download', async () => {
@@ -488,16 +415,7 @@ describe('GistSyncService', () => {
     await service.refreshGist()
     await service.saveSyncPassword('old-password')
     await service.upload('{"value":1}', 0)
-    const selection = { version: 1, gistId: 'gist-1', marketIndexIds: ['csi300'], updatedAt: 100 }
-    api.writeMobileJournal(
-      MARKET_INDEX_SETTINGS_FILE,
-      await encryptGitHubGistBackup(JSON.stringify(selection), 'old-password')
-    )
-
     await service.saveSyncPassword('new-password')
-    await expect(service.downloadMobileChanges()).resolves.toMatchObject({
-      marketIndexSelection: selection
-    })
     const encrypted = api.getGist()?.files['jianzhang-user-data.json'].content ?? ''
 
     await expect(decryptGitHubGistBackup(encrypted, 'new-password')).resolves.toBe('{"value":1}')

@@ -59,11 +59,10 @@ import { getBatchTrades, getTradeAllocations } from '../../src/lib/trade-records
 import { listAccountsForMarket, listStockAccountBooks } from '../../src/shared/stock-accounts'
 import { currencyForMarket, marketCapabilitiesForQuoteId, marketFromQuoteId } from '../../src/shared/stock-market'
 import { batchCalibrationProfit, getStockTBatches } from '../../src/shared/stock-t-batches'
-import { parseMarketIndexSelection } from '../../src/shared/market-index-sync'
+import { updateMobileBackup } from './gist-backup'
 import {
   applyWatchlistOrder,
   orderWatchlistIds,
-  parseWatchlistOrder,
   type WatchlistOrder
 } from '../../src/shared/watchlist-order'
 import {
@@ -137,7 +136,6 @@ function projectLedger(document: JianzhangUserDataBackupDocument) {
       priorityRefreshSeconds: state.settings.priorityRefreshSeconds,
       regularRefreshSeconds: state.settings.regularRefreshSeconds,
       marketIndexIds: state.settings.marketIndexIds,
-      marketIndexChangedAt: state.settings.marketIndexChangedAt,
       watchlistOrderChangedAt: state.settings.watchlistOrderChangedAt,
       exchangeRates: state.settings.exchangeRates,
       tTradingFees: state.settings.tTradingFees,
@@ -419,7 +417,6 @@ function calculate(
     supportsTrading: base.securitiesAccounts !== undefined,
     hasTradingFeeSettings: base.hasTradingFeeSettings,
     marketIndexIds: base.hasMarketIndexSettings ? base.settings.marketIndexIds : undefined,
-    marketIndexChangedAt: base.settings.marketIndexChangedAt,
     watchlistOrderChangedAt: base.settings.watchlistOrderChangedAt,
     acknowledgedTradeIDs: trades.filter(({ id }) => receipts.has(id)).map(({ id }) => id),
     tradeConflicts: conflicts,
@@ -454,6 +451,7 @@ Object.assign(globalThis, {
   jianzhang: {
     readLedger,
     readMobileBackup,
+    updateMobileBackup,
     stockFundsFlowURL,
     readStockFundsFlow,
     eastmoneyQuoteFields: () => EASTMONEY_QUOTE_FIELDS,
@@ -490,10 +488,6 @@ Object.assign(globalThis, {
       defaults: DEFAULT_MARKET_INDEX_IDS,
       options: MARKET_INDEX_OPTIONS
     }),
-    readMarketIndexSelection: (content: string, gistId: string) =>
-      JSON.stringify(parseMarketIndexSelection(content, gistId) ?? null),
-    readWatchlistOrder: (content: string, gistId: string) =>
-      JSON.stringify(parseWatchlistOrder(content, gistId) ?? null),
     orderWatchlistIds: (current: string[], requested: string[]) =>
       JSON.stringify(orderWatchlistIds(current, requested)),
     readStockChart,

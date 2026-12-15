@@ -1,6 +1,3 @@
-import { applyMobileTrades } from '../../src/lib/mobile-trade-entry'
-import { applyMarketIndexSelection } from '../../src/shared/market-index-sync'
-import { applyWatchlistOrder } from '../../src/shared/watchlist-order'
 import { evaluateStopLosses } from '../../src/shared/stop-loss'
 import {
   accountFeeSettings,
@@ -1095,29 +1092,6 @@ if (!hasSingleInstanceLock) {
         }
         const { backup, apiKeyCount } = prepareLocalGistBackup()
         return gistSync[provider].upload(backup, apiKeyCount, expectedRemoteVersion)
-      },
-      importMobileTrades: async () => {
-        const { trades, marketIndexSelection, watchlistOrder } =
-          await gistSync.github.downloadMobileChanges()
-        const result = applyMobileTrades(state, trades)
-        const ordered = applyWatchlistOrder(result.state, watchlistOrder)
-        const watchlistOrderUpdated = ordered !== result.state
-        const settings = applyMarketIndexSelection(ordered.settings, marketIndexSelection)
-        const marketIndexSettingsUpdated = settings !== ordered.settings
-        if (result.imported > 0 || marketIndexSettingsUpdated || watchlistOrderUpdated) {
-          state = stateStore!.normalize({ ...ordered, settings })
-          persistState()
-          sendToWindows('state:updated', state)
-          syncWindowSurfaces()
-          if (marketIndexSettingsUpdated) void quoteRuntime!.refreshAll('state-change:indices')
-        }
-        return {
-          imported: result.imported,
-          alreadyRecorded: result.alreadyRecorded,
-          conflicts: result.conflicts,
-          marketIndexSettingsUpdated,
-          watchlistOrderUpdated
-        }
       },
       downloadUserDataFromGist: async (provider) => {
         const download = await gistSync[provider].download()

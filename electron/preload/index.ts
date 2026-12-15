@@ -135,7 +135,6 @@ const api: StockDesktopBridge = {
   disconnectSyncGist: (provider) => ipcRenderer.invoke('gist-sync:disconnect', provider),
   uploadUserDataToGist: (provider, expectedRemoteVersion) =>
     ipcRenderer.invoke('gist-sync:upload', provider, expectedRemoteVersion),
-  importMobileTrades: () => ipcRenderer.invoke('gist-sync:github:import-mobile-trades'),
   downloadUserDataFromGist: (provider) => ipcRenderer.invoke('gist-sync:download', provider),
   applyGistRestore: (importId, source) =>
     ipcRenderer.invoke('gist-sync:restore-apply', importId, source),
