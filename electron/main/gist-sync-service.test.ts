@@ -329,7 +329,7 @@ describe('GistSyncService', () => {
       price: 10,
       quantity: 100,
       fees: 5,
-      tradedAt: '2026-08-18T10:00',
+      tradedAt: '2026-08-18T10:00:00',
       recordedAt: '2026-08-18T02:00:00.000Z',
       note: ''
     })
