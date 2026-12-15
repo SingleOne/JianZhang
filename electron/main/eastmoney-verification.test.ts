@@ -45,11 +45,15 @@ import {
 
 interface VerificationWindow {
   webContents: EventEmitter
+  loadURL: ReturnType<typeof vi.fn>
   show: ReturnType<typeof vi.fn>
   destroy: ReturnType<typeof vi.fn>
 }
 
 const REQUEST_URL = 'https://push2.eastmoney.com/api/qt/ulist.np/get?secids=1.600000'
+const INDUSTRY_REQUEST_URL =
+  'https://push2.eastmoney.com/api/qt/clist/get?pn=1&fs=m%3A90%2Bs%3A4&fields=f12,f14,f62,f124'
+const INDUSTRY_PAGE = 'https://stock.eastmoney.com/hangye.html'
 
 describe('Eastmoney verification', () => {
   let verification: EastmoneyVerification
@@ -107,6 +111,52 @@ describe('Eastmoney verification', () => {
     })
   })
 
+  it('checks the industry page separately and retries the failed industry URL', async () => {
+    verification.check(REQUEST_URL)
+    const quoteWindow = currentWindow()
+    verification.check(INDUSTRY_REQUEST_URL)
+    verification.check(INDUSTRY_REQUEST_URL)
+    const industryWindow = currentWindow()
+    expect(created).toHaveBeenCalledTimes(2)
+    expect(industryWindow.loadURL).toHaveBeenCalledWith(INDUSTRY_PAGE, expect.any(Object))
+    expect(industryWindow.show).not.toHaveBeenCalled()
+
+    inspect.mockResolvedValue(true)
+    industryWindow.webContents.emit('dom-ready')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(industryWindow.show).toHaveBeenCalledOnce()
+    quoteWindow.destroy()
+    expect(verification.required).toBe(true)
+    expect(onRequired).toHaveBeenCalledOnce()
+
+    fetch.mockResolvedValueOnce(new Response('{"rc":0,"data":{"diff":[{"f12":"BK0475","f62":1}]}}'))
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(fetch).toHaveBeenCalledWith(
+      INDUSTRY_REQUEST_URL,
+      expect.objectContaining({
+        credentials: 'include',
+        headers: expect.objectContaining({ Referer: INDUSTRY_PAGE })
+      })
+    )
+    expect(industryWindow.destroy).toHaveBeenCalledOnce()
+    expect(onVerified).toHaveBeenCalledOnce()
+    expect(verification.required).toBe(false)
+  })
+
+  it('keeps the industry check independent of the quote cooldown and shows only one window', () => {
+    verification.check(REQUEST_URL)
+    currentWindow().destroy()
+    verification.check(INDUSTRY_REQUEST_URL)
+    verification.check(INDUSTRY_REQUEST_URL, true)
+    verification.check(REQUEST_URL, true)
+    expect(created).toHaveBeenCalledTimes(2)
+    expect(currentWindow().show).toHaveBeenCalledOnce()
+    currentWindow().destroy()
+    expect(onVerified).not.toHaveBeenCalled()
+    verification.check(INDUSTRY_REQUEST_URL)
+    expect(created).toHaveBeenCalledTimes(2)
+  })
+
   it('keeps the window open on empty responses and closes only after real data returns', async () => {
     verification.check(REQUEST_URL, true)
     fetch.mockImplementation(async () => new Response('{"data":null}'))
@@ -149,6 +199,15 @@ describe('Eastmoney verification', () => {
     expect(
       eastmoneyVerificationPageUrl('https://datacenter-web.eastmoney.com/api/data/v1/get')
     ).toBe('https://data.eastmoney.com/')
+  })
+
+  it('keeps non-industry clist requests on the A-share page', () => {
+    expect(eastmoneyVerificationPageUrl(INDUSTRY_REQUEST_URL.replace('%2B', '+'))).toBe(
+      INDUSTRY_PAGE
+    )
+    expect(
+      eastmoneyVerificationPageUrl('https://push2.eastmoney.com/api/qt/clist/get?fs=m:0+t:6')
+    ).toBe('https://quote.eastmoney.com/center/gridlist.html#hs_a_board')
   })
 
   it('ignores hidden script templates on normal pages and recognizes challenge titles', () => {

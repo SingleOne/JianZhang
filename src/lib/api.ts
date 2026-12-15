@@ -1219,6 +1219,7 @@ const demoApi: StockDesktopApi = {
   onTaskbarTooltipStock: noSubscribe,
   onSelectStock: noSubscribe,
   onDataError: noSubscribe,
+  onEastmoneyVerified: noSubscribe,
   onOptionalModulesStateUpdated: noSubscribe,
   onDividendFinancingUpdateProgress: noSubscribe,
   onDividendFinancingStateUpdated: noSubscribe,

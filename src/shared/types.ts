@@ -3224,6 +3224,7 @@ export interface StockDesktopApi {
   onTaskbarTooltipStock: (callback: (quoteId: string | null) => void) => () => void
   onSelectStock: (callback: (request: StockSelectionRequest) => void) => () => void
   onDataError: (callback: (message: string) => void) => () => void
+  onEastmoneyVerified: (callback: () => void) => () => void
   onOptionalModulesStateUpdated: (callback: (state: OptionalModulesState) => void) => () => void
   onDividendFinancingUpdateProgress: (
     callback: (progress: DividendFinancingUpdateProgress) => void

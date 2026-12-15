@@ -153,6 +153,7 @@ const api: StockDesktopBridge = {
     return unsubscribe
   },
   onDataError: (callback) => subscribe<string>('data:error', callback),
+  onEastmoneyVerified: (callback) => subscribe<void>('eastmoney:verified', callback),
   onOptionalModulesStateUpdated: (callback) =>
     subscribe<OptionalModulesState>('app:optional-modules:updated', callback),
   onDividendFinancingUpdateProgress: (callback) =>

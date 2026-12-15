@@ -863,6 +863,7 @@ if (!hasSingleInstanceLock) {
       getParentWindow: () => windowManager?.getMainWindow() ?? null,
       onRequired: (message) => sendToWindows('data:error', message),
       onVerified: () => {
+        sendToWindows('eastmoney:verified', undefined)
         void quoteRuntime?.refreshAll('eastmoney-verified').catch((error: unknown) => {
           sendToWindows('data:error', error instanceof Error ? error.message : '验证后行情刷新失败')
         })
