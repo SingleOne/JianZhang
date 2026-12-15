@@ -1,28 +1,8 @@
 import type { AppState } from './types'
 
-export const WATCHLIST_ORDER_FILE = 'jianzhang-watchlist-order.json'
-
 export interface WatchlistOrder {
-  version: 1
-  gistId: string
   quoteIds: string[]
   updatedAt: number
-}
-
-export function parseWatchlistOrder(content: string, gistId: string): WatchlistOrder | undefined {
-  const value = JSON.parse(content) as Partial<WatchlistOrder> | null
-  if (
-    value?.version !== 1 ||
-    value.gistId !== gistId ||
-    typeof value.updatedAt !== 'number' ||
-    !Number.isSafeInteger(value.updatedAt) ||
-    value.updatedAt <= 0 ||
-    !Array.isArray(value.quoteIds) ||
-    value.quoteIds.some((id) => typeof id !== 'string' || !id || id.trim() !== id)
-  ) {
-    return undefined
-  }
-  return { version: 1, gistId, quoteIds: [...new Set(value.quoteIds)], updatedAt: value.updatedAt }
 }
 
 export function orderWatchlistIds(existing: readonly string[], requested: readonly string[]) {

@@ -39,6 +39,19 @@ export interface JianzhangUserDataBackupDocument {
   mobileResearch?: MobileResearchSnapshot
 }
 
+export function canonicalUserDataArchiveContent(document: object): string {
+  const payload = { ...document, exportedAt: undefined, applicationVersion: undefined }
+  return JSON.stringify(payload, (_key, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((key) => [key, value[key]])
+        )
+      : value
+  )
+}
+
 const BACKUP_SINGLE_FILES = new Set([
   'modules/market-insight/settings.json',
   'modules/ai/settings.json',

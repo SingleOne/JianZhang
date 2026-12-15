@@ -113,6 +113,11 @@ export default function MarketChangeDistributionDialog({ onClose }: { onClose: (
   }, [load])
 
   useEffect(() => {
+    if (!industryError) return
+    return stockApi.onEastmoneyVerified(() => void loadIndustryFundsFlow(true))
+  }, [industryError, loadIndustryFundsFlow])
+
+  useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null
     closeRef.current?.focus()
     const onKeyDown = (event: KeyboardEvent) => {

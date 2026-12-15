@@ -53,8 +53,6 @@ import {
   upsertTradeRecord
 } from './trade-records'
 
-export const MOBILE_TRADE_FILE_PREFIX = 'jianzhang-mobile-trades-'
-
 export interface MobileTradeDraft {
   action?: never
   id: string
@@ -112,18 +110,10 @@ export type MobileLedgerChange =
   | MobileWatchlistPriority
   | MobileAlertEdit
 
-export interface MobileTradeConflict {
+interface MobileTradeConflict {
   id: string
   quoteId: string
   reason: string
-}
-
-export interface MobileTradeImportResult {
-  imported: number
-  marketIndexSettingsUpdated?: boolean
-  watchlistOrderUpdated?: boolean
-  alreadyRecorded: number
-  conflicts: MobileTradeConflict[]
 }
 
 function fingerprint(book: StockTradingBook): string {
@@ -521,22 +511,17 @@ function recordTrade(
 }
 
 export function applyMobileTrades(state: AppState, trades: readonly MobileLedgerChange[]) {
-  const result: MobileTradeImportResult = { imported: 0, alreadyRecorded: 0, conflicts: [] }
+  const conflicts: MobileTradeConflict[] = []
   for (const trade of trades) {
     try {
-      const next = applyMobileTrade(state, trade)
-      if (next === state) result.alreadyRecorded += 1
-      else {
-        state = next
-        result.imported += 1
-      }
+      state = applyMobileTrade(state, trade)
     } catch (error) {
-      result.conflicts.push({
+      conflicts.push({
         id: trade.id,
         quoteId: trade.quoteId,
         reason: error instanceof Error ? error.message : String(error)
       })
     }
   }
-  return { state, ...result }
+  return { state, conflicts }
 }

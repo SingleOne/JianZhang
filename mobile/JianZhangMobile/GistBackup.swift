@@ -96,8 +96,6 @@ enum LedgerReadStage: String {
     case downloading = "正在下载备份…"
     case decrypting = "正在解密账本…"
     case parsing = "正在解析账本…"
-    case indices = "正在读取指数设置…"
-    case watchlist = "正在读取自选顺序…"
     case calculating = "正在计算持仓收益…"
 }
 
@@ -106,81 +104,74 @@ struct GistBackup {
 
     let kernel: PortfolioKernel
     var api = GitHubAPI()
+    private static let backupFile = "jianzhang-user-data.json"
 
     struct Download {
         let ledger: String
         let research: String
-        let marketIndexSelection: MarketIndexSelection?
-        let watchlistOrder: WatchlistOrder?
         let tag: String?
     }
 
     func download(_ credentials: GistCredentials, account: GitHubAccount, previousTag: String?,
                   progress: @escaping Progress) async throws -> Download? {
         await progress(.fetching)
+        guard let (gist, tag) = try await readGist(credentials, account: account, previousTag: previousTag) else {
+            return nil
+        }
+        let plain = try await readBackup(gist, credentials: credentials, account: account, progress: progress)
+        await progress(.parsing)
+        let backup = try await kernel.readMobileBackup(plain)
+        return Download(ledger: backup.ledger, research: backup.research, tag: tag)
+    }
+
+    func uploadChanges(_ credentials: GistCredentials, account: GitHubAccount,
+                       trades: [MobileLedgerChange] = [], marketIndexIds: [String]? = nil,
+                       watchlistOrder: WatchlistOrder? = nil) async throws -> Download {
+        guard let (gist, tag) = try await readGist(credentials, account: account),
+              let version = gist.history?.first?.version else {
+            throw MobileError.message("无法读取 GitHub Gist 的当前版本")
+        }
+        let plain = try await readBackup(gist, credentials: credentials, account: account)
+        let changes = PortfolioKernel.BackupChanges(
+            trades: trades, marketIndexIds: marketIndexIds, watchlistOrder: watchlistOrder)
+        guard let updated = try await kernel.updateMobileBackup(plain, changes: changes) else {
+            let backup = try await kernel.readMobileBackup(plain)
+            return Download(ledger: backup.ledger, research: backup.research, tag: tag)
+        }
+        let backup = try await kernel.readMobileBackup(Data(updated.content.utf8))
+        let encrypted = try await EncryptedBackup.seal(updated, password: credentials.password, kernel: kernel)
+        // GitHub Gist supports conditional reads. Recheck the version after encrypting and just before PATCH.
+        if let (latest, _) = try await readGist(credentials, account: account, previousTag: tag),
+           latest.history?.first?.version != version {
+            throw MobileError.message("GitHub Gist 已在另一台设备更新，请重新同步")
+        }
+        let content = String(decoding: try JSONEncoder().encode(encrypted), as: UTF8.self)
+        let payload = ["files": [Self.backupFile: ["content": content]]]
+        let url = URL(string: "https://api.github.com/gists")!.appending(path: credentials.gistID)
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.httpMethod = "PATCH"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(payload)
+        _ = try await api.send(request, token: account.token, operation: "保存同步备份")
+        return Download(ledger: backup.ledger, research: backup.research, tag: nil)
+    }
+
+    private func readGist(_ credentials: GistCredentials, account: GitHubAccount,
+                          previousTag: String? = nil) async throws -> (Gist, String?)? {
         let url = URL(string: "https://api.github.com/gists")!.appending(path: credentials.gistID)
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.setValue(previousTag, forHTTPHeaderField: "If-None-Match")
         let (data, response) = try await api.send(request, token: account.token, operation: "读取 Gist")
         if response.statusCode == 304 { return nil }
-        let gist = try JSONDecoder().decode(Gist.self, from: data)
-        guard let file = gist.files["jianzhang-user-data.json"] else {
+        return (try JSONDecoder().decode(Gist.self, from: data), response.value(forHTTPHeaderField: "ETag"))
+    }
+
+    private func readBackup(_ gist: Gist, credentials: GistCredentials, account: GitHubAccount,
+                            progress: Progress? = nil) async throws -> Data {
+        guard let file = gist.files[Self.backupFile] else {
             throw MobileError.message("这个 Gist 没有见涨的加密备份")
         }
-
-        let plain = try await open(file, credentials: credentials, account: account, progress: progress)
-        await progress(.parsing)
-        let backup = try await kernel.readMobileBackup(plain)
-        var selection: MarketIndexSelection?
-        var tag = response.value(forHTTPHeaderField: "ETag")
-        if let settingsFile = gist.files[MarketIndexSelection.filename] {
-            await progress(.indices)
-            do {
-                let content = try await open(settingsFile, credentials: credentials, account: account)
-                selection = try await kernel.readMarketIndexSelection(content, gistID: credentials.gistID)
-            } catch {
-                try Task.checkCancellation()
-                // The ledger can still be restored if the independent settings file is unreadable.
-                tag = nil
-            }
-        }
-        var order: WatchlistOrder?
-        if let orderFile = gist.files[WatchlistOrder.filename] {
-            await progress(.watchlist)
-            do {
-                let content = try await open(orderFile, credentials: credentials, account: account)
-                order = try await kernel.readWatchlistOrder(content, gistID: credentials.gistID)
-            } catch {
-                try Task.checkCancellation()
-                tag = nil
-            }
-        }
-        return Download(
-            ledger: backup.ledger,
-            research: backup.research,
-            marketIndexSelection: selection,
-            watchlistOrder: order,
-            tag: tag
-        )
-    }
-
-    func uploadTrades(_ trades: [MobileLedgerChange], deviceID: String,
-                      credentials: GistCredentials, account: GitHubAccount) async throws {
-        let journal = MobileTradeJournal(gistId: credentials.gistID, trades: trades)
-        try await upload(journal, file: "jianzhang-mobile-trades-\(deviceID).json",
-                         credentials: credentials, account: account, operation: "上传手机账本变更")
-    }
-
-    func uploadMarketIndexSelection(_ selection: MarketIndexSelection,
-                                    credentials: GistCredentials, account: GitHubAccount) async throws {
-        try await upload(selection, file: MarketIndexSelection.filename,
-                         credentials: credentials, account: account, operation: "保存市场指数设置")
-    }
-
-    func uploadWatchlistOrder(_ order: WatchlistOrder,
-                              credentials: GistCredentials, account: GitHubAccount) async throws {
-        try await upload(order, file: WatchlistOrder.filename,
-                         credentials: credentials, account: account, operation: "保存自选顺序")
+        return try await open(file, credentials: credentials, account: account, progress: progress)
     }
 
     private func open(_ file: File, credentials: GistCredentials, account: GitHubAccount,
@@ -201,21 +192,13 @@ struct GistBackup {
         return try await envelope.open(password: credentials.password, kernel: kernel)
     }
 
-    private func upload(_ value: some Encodable, file: String, credentials: GistCredentials,
-                        account: GitHubAccount, operation: String) async throws {
-        let plain = try JSONEncoder().encode(value)
-        let encrypted = try await EncryptedBackup.seal(plain, password: credentials.password, kernel: kernel)
-        let payload = ["files": [file: ["content": String(decoding: try JSONEncoder().encode(encrypted), as: UTF8.self)]]]
-        let url = URL(string: "https://api.github.com/gists")!.appending(path: credentials.gistID)
-        var request = URLRequest(url: url, timeoutInterval: 20)
-        request.httpMethod = "PATCH"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
-        _ = try await api.send(request, token: account.token, operation: operation)
-    }
-
     private struct Gist: Decodable {
+        struct Revision: Decodable {
+            let version: String
+        }
+
         let files: [String: File]
+        let history: [Revision]?
     }
 
     private struct File: Decodable {
@@ -260,9 +243,17 @@ struct EncryptedBackup: Codable {
     struct Archive: Codable {
         let version: String
         let generatedAt: String
+
+        func additionalData() throws -> Data {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .withoutEscapingSlashes
+            let versionJSON = String(decoding: try encoder.encode(version), as: UTF8.self)
+            let timeJSON = String(decoding: try encoder.encode(generatedAt), as: UTF8.self)
+            return Data("{\"version\":\(versionJSON),\"generatedAt\":\(timeJSON)}".utf8)
+        }
     }
 
-    static func seal(_ data: Data, password: String, kernel: PortfolioKernel) async throws -> Self {
+    static func seal(_ backup: PortfolioKernel.UpdatedBackup, password: String, kernel: PortfolioKernel) async throws -> Self {
         var salt = Data(count: 16)
         let status = salt.withUnsafeMutableBytes { bytes in
             SecRandomCopyBytes(kSecRandomDefault, bytes.count, bytes.baseAddress!)
@@ -271,14 +262,18 @@ struct EncryptedBackup: Codable {
             throw MobileError.message("无法生成同步加密密钥")
         }
         let key = SymmetricKey(data: try await kernel.deriveKey(password: password, salt: salt))
-        let box = try AES.GCM.seal(data, using: key)
+        let version = SHA256.hash(data: Data(backup.canonicalContent.utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        let archive = Archive(version: version, generatedAt: backup.generatedAt)
+        let compressed = try compress(Data(backup.content.utf8))
+        let box = try AES.GCM.seal(compressed, using: key, authenticating: archive.additionalData())
         return Self(
             format: "jianzhang-gist-encrypted-backup",
-            schemaVersion: 1,
+            schemaVersion: 3,
             kdf: KDF(name: "scrypt", salt: salt, cost: 65_536, blockSize: 8, parallelization: 1),
             cipher: Cipher(name: "aes-256-gcm", iv: Data(box.nonce), authTag: box.tag),
-            compression: nil,
-            archive: nil,
+            compression: Compression(name: "gzip"),
+            archive: archive,
             ciphertext: box.ciphertext
         )
     }
@@ -296,11 +291,7 @@ struct EncryptedBackup: Codable {
         var additionalData = Data()
         if schemaVersion == 3 {
             guard let archive else { throw MobileError.message("备份缺少版本信息") }
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = .withoutEscapingSlashes
-            let version = String(decoding: try encoder.encode(archive.version), as: UTF8.self)
-            let generatedAt = String(decoding: try encoder.encode(archive.generatedAt), as: UTF8.self)
-            additionalData = Data("{\"version\":\(version),\"generatedAt\":\(generatedAt)}".utf8)
+            additionalData = try archive.additionalData()
         }
 
         let key = SymmetricKey(data: try await kernel.deriveKey(password: password, salt: kdf.salt))
@@ -314,6 +305,35 @@ struct EncryptedBackup: Codable {
             throw MobileError.message("同步密码不正确或备份已损坏")
         }
         return schemaVersion == 1 ? plain : try decompress(plain)
+    }
+
+    private static func compress(_ data: Data) throws -> Data {
+        let invalid = MobileError.message("无法压缩见涨备份")
+        var stream = z_stream()
+        guard deflateInit2_(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, MAX_WBITS + 16,
+                            8, Z_DEFAULT_STRATEGY, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK else {
+            throw invalid
+        }
+        defer { deflateEnd(&stream) }
+        return try data.withUnsafeBytes { input in
+            guard let address = input.bindMemory(to: UInt8.self).baseAddress else { throw invalid }
+            stream.next_in = UnsafeMutablePointer(mutating: address)
+            stream.avail_in = UInt32(input.count)
+
+            var output = Data()
+            var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+            repeat {
+                let (status, written) = buffer.withUnsafeMutableBufferPointer { chunk in
+                    stream.next_out = chunk.baseAddress
+                    stream.avail_out = UInt32(chunk.count)
+                    let status = deflate(&stream, Z_FINISH)
+                    return (status, chunk.count - Int(stream.avail_out))
+                }
+                output.append(contentsOf: buffer.prefix(written))
+                if status == Z_STREAM_END { return output }
+                guard status == Z_OK else { throw invalid }
+            } while true
+        }
     }
 
     private func decompress(_ data: Data) throws -> Data {

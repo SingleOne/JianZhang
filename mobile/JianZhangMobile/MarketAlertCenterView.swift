@@ -285,7 +285,7 @@ private struct StockAlertSettingsView: View {
                 Section {
                     Button("同步设置", systemImage: "arrow.triangle.2.circlepath") { showingSync = true }
                 } footer: {
-                    Text("提醒变更已在手机生效。上传账本变更后，可在桌面端导入。")
+                    Text("提醒变更已在手机生效。上传账本变更后，可在桌面端从 Gist 恢复。")
                 }
             }
         }

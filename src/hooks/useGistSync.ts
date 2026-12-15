@@ -10,7 +10,7 @@ import {
 } from '../shared/types'
 
 type ConnectionAction = 'connect' | 'disconnect' | 'password'
-type BackupAction = 'check' | 'confirm' | 'upload' | 'restore' | 'import-mobile'
+type BackupAction = 'check' | 'confirm' | 'upload' | 'restore'
 
 export function useGistSync({
   restoreBackup,
@@ -68,11 +68,11 @@ export function useGistSync({
 
   const run = async (
     provider: GistSyncProvider,
-    action: ConnectionAction | 'check' | 'restore' | 'import-mobile',
+    action: ConnectionAction | 'check' | 'restore',
     task: () => Promise<void>
   ) => {
     const setAction =
-      action === 'check' || action === 'restore' || action === 'import-mobile'
+      action === 'check' || action === 'restore'
         ? (active: boolean) => setBackupAction(active ? action : null)
         : (active: boolean) =>
             setConnectionActions((current) => ({ ...current, [provider]: active ? action : null }))
@@ -176,24 +176,6 @@ export function useGistSync({
             )
           }
         })
-      }),
-    importMobileTrades: () =>
-      run('github', 'import-mobile', async () => {
-        showUploadNotice('')
-        const result = await stockApi.importMobileTrades()
-        const messages = []
-        if (result.imported > 0) {
-          messages.push(`已导入 ${result.imported} 项手机变更。上传桌面备份后，手机会确认同步。`)
-        }
-        if (result.marketIndexSettingsUpdated) messages.push('已导入手机的市场指数设置。')
-        if (result.watchlistOrderUpdated) messages.push('已同步手机的自选顺序。')
-        showUploadNotice(messages.join(' ') || '暂无可导入的手机变更。')
-        if (result.conflicts.length > 0) {
-          setErrors((current) => ({
-            ...current,
-            github: result.conflicts.map(({ quoteId, reason }) => `${quoteId} ${reason}`).join('。')
-          }))
-        }
       }),
     restore: (provider: GistSyncProvider) =>
       run(provider, 'restore', async () => {

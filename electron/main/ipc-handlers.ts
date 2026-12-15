@@ -1,4 +1,3 @@
-import type { MobileTradeImportResult } from '../../src/lib/mobile-trade-entry'
 import {
   app,
   dialog,
@@ -227,7 +226,6 @@ interface IpcHandlerDependencies {
     provider: GistSyncProvider,
     expectedRemoteVersion: string | null
   ) => Promise<GistSyncUploadResult>
-  importMobileTrades: () => Promise<MobileTradeImportResult>
   downloadUserDataFromGist: (provider: GistSyncProvider) => Promise<{
     importId: string
     state: AppState
@@ -578,15 +576,6 @@ export function registerIpcHandlers(dependencies: IpcHandlerDependencies): () =>
     )
     const savedState = {
       ...normalizedState,
-      settings: marketIndicesChanged
-        ? {
-            ...normalizedState.settings,
-            marketIndexChangedAt: Math.max(
-              Date.now(),
-              (currentState.settings.marketIndexChangedAt ?? 0) + 1
-            )
-          }
-        : normalizedState.settings,
       watchlist: updateStopLossReferences(
         { ...normalizedState, watchlist: stockAlertUpdate.watchlist },
         dependencies.getQuotes()
@@ -707,7 +696,6 @@ export function registerIpcHandlers(dependencies: IpcHandlerDependencies): () =>
     (_event, provider: GistSyncProvider, expectedRemoteVersion: string | null) =>
       dependencies.uploadUserDataToGist(provider, expectedRemoteVersion)
   )
-  handle('gist-sync:github:import-mobile-trades', () => dependencies.importMobileTrades())
   handle('gist-sync:download', async (_event, provider: GistSyncProvider) => {
     const prepared = await dependencies.downloadUserDataFromGist(provider)
     return {

@@ -694,10 +694,9 @@ struct SynchronizeView: View {
                 }
                 if !store.configuredGist.isEmpty {
                     Section("手机账本变更") {
-                        if !store.pendingTrades.isEmpty {
-                            let uploaded = store.publishedTradeCount
-                            LabeledContent("待上传", value: "\(store.pendingTrades.count - uploaded) 项")
-                            LabeledContent("已上传，待桌面导入", value: "\(uploaded) 项")
+                        if !store.pendingTrades.isEmpty || store.hasPendingWatchlistOrder {
+                            let pending = store.pendingTrades.count + (store.hasPendingWatchlistOrder ? 1 : 0)
+                            LabeledContent("待同步", value: "\(pending) 项")
                             Button(uploading ? "正在加密上传…" : "上传账本变更") {
                                 uploadTrades()
                             }
@@ -759,8 +758,8 @@ struct SynchronizeView: View {
             do {
                 try await store.uploadPendingTrades()
                 syncMessage = store.pendingTrades.isEmpty
-                    ? "桌面已确认同步"
-                    : "已加密上传，请在桌面导入手机变更"
+                    ? "已更新 GitHub Gist 备份，桌面端可直接恢复"
+                    : "仍有变更待同步，请核对下方的冲突"
             } catch {
                 syncMessage = error.localizedDescription
             }

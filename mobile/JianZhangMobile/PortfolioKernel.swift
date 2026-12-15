@@ -53,14 +53,6 @@ actor PortfolioKernel {
         try decoded("marketIndexCatalog", arguments: [])
     }
 
-    func readMarketIndexSelection(_ data: Data, gistID: String) throws -> MarketIndexSelection? {
-        try decoded("readMarketIndexSelection", arguments: [String(decoding: data, as: UTF8.self), gistID])
-    }
-
-    func readWatchlistOrder(_ data: Data, gistID: String) throws -> WatchlistOrder? {
-        try decoded("readWatchlistOrder", arguments: [String(decoding: data, as: UTF8.self), gistID])
-    }
-
     func orderWatchlistIds(_ current: [String], requested: [String]) throws -> [String] {
         try decoded("orderWatchlistIds", arguments: [current, requested])
     }
@@ -168,6 +160,22 @@ actor PortfolioKernel {
         try decoded("readMobileBackup", arguments: [String(decoding: data, as: UTF8.self)])
     }
 
+    struct BackupChanges: Encodable {
+        let trades: [MobileLedgerChange]
+        let marketIndexIds: [String]?
+        let watchlistOrder: WatchlistOrder?
+    }
+
+    struct UpdatedBackup: Decodable, Sendable {
+        let content: String
+        let canonicalContent: String
+        let generatedAt: String
+    }
+
+    func updateMobileBackup(_ data: Data, changes: BackupChanges) throws -> UpdatedBackup? {
+        try decoded("updateMobileBackup", arguments: [String(decoding: data, as: UTF8.self), try encoded(changes)])
+    }
+
     func stockFundsFlowURL(_ quoteId: String, mirror: Bool) throws -> URL {
         let value = try string("stockFundsFlowURL", arguments: [quoteId, mirror])
         guard let url = URL(string: value) else { throw MobileError.message("资金流向地址无效") }
@@ -235,7 +243,6 @@ struct Portfolio: Decodable {
     let supportsTrading: Bool
     let hasTradingFeeSettings: Bool
     let marketIndexIds: [String]?
-    let marketIndexChangedAt: Int64?
     let watchlistOrderChangedAt: Int64?
     let acknowledgedTradeIDs: [String]
     let tradeConflicts: [TradeConflict]

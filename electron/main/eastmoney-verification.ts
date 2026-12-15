@@ -4,6 +4,7 @@ import { BROWSER_USER_AGENT } from './http-user-agent'
 const CHECK_INTERVAL = 60_000
 const PAGE_CHECK_TIMEOUT = 15_000
 const RECOVERY_CHECK_INTERVAL = 5_000
+const INDUSTRY_PAGE_URL = 'https://stock.eastmoney.com/hangye.html'
 const VERIFICATION_MESSAGE =
   '东方财富需要安全验证，请在弹出的官方页面手动完成滑动验证，完成后将自动恢复行情。'
 
@@ -26,6 +27,12 @@ export function hasEastmoneyChallenge(text: string): boolean {
 
 export function eastmoneyVerificationPageUrl(requestUrl: string): string {
   const url = new URL(requestUrl)
+  if (
+    url.pathname === '/api/qt/clist/get' &&
+    /^m:90[+ ]s:4$/.test(url.searchParams.get('fs') ?? '')
+  ) {
+    return INDUSTRY_PAGE_URL
+  }
   if (url.hostname === 'quote.eastmoney.com') return url.toString()
   if (url.hostname === 'datacenter-web.eastmoney.com') return 'https://data.eastmoney.com/'
   if (url.hostname === 'emweb.eastmoney.com') {
@@ -94,15 +101,15 @@ export interface EastmoneyVerificationOptions {
 
 export class EastmoneyVerification {
   private options: EastmoneyVerificationOptions | null = null
-  private window: BrowserWindow | null = null
-  private lastCheckAt = -Infinity
-  private verificationRequired = false
+  private readonly checks = new Map<'market' | 'industry', BrowserWindow>()
+  private readonly lastCheckAt = { market: -Infinity, industry: -Infinity }
+  private verificationWindow: BrowserWindow | null = null
   private disposed = false
 
   constructor(private readonly getSession: () => Session) {}
 
   get required(): boolean {
-    return this.verificationRequired
+    return this.verificationWindow !== null
   }
 
   configure(options: EastmoneyVerificationOptions): void {
@@ -110,13 +117,17 @@ export class EastmoneyVerification {
   }
 
   check(requestUrl: string, confirmed = false, responseUrl?: string): void {
-    if (!this.options || this.disposed || !isEastmoneyUrl(requestUrl)) return
-    if (this.window) {
-      if (confirmed) this.showVerification()
+    if (!this.options || this.disposed || this.required || !isEastmoneyUrl(requestUrl)) return
+    const officialPage = eastmoneyVerificationPageUrl(requestUrl)
+    // The industry page can require verification while regular quotes are still available.
+    const scope = officialPage === INDUSTRY_PAGE_URL ? 'industry' : 'market'
+    const existing = this.checks.get(scope)
+    if (existing) {
+      if (confirmed) this.showVerification(existing)
       return
     }
-    if (!confirmed && Date.now() - this.lastCheckAt < CHECK_INTERVAL) return
-    this.lastCheckAt = Date.now()
+    if (!confirmed && Date.now() - this.lastCheckAt[scope] < CHECK_INTERVAL) return
+    this.lastCheckAt[scope] = Date.now()
 
     const browserSession = this.getSession()
     const parent = this.options.getParentWindow()
@@ -137,7 +148,7 @@ export class EastmoneyVerification {
         backgroundThrottling: false
       }
     })
-    this.window = window
+    this.checks.set(scope, window)
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     window.webContents.setAudioMuted(true)
     const allowOfficialNavigation = (event: Electron.Event, url: string) => {
@@ -151,15 +162,16 @@ export class EastmoneyVerification {
     let lastRecoveryCheckAt = 0
     let documentReady = false
     const timeout = setTimeout(() => {
-      if (!this.verificationRequired && !window.isDestroyed()) window.destroy()
+      if (this.verificationWindow !== window && !window.isDestroyed()) window.destroy()
     }, PAGE_CHECK_TIMEOUT)
     const timer = setInterval(() => {
-      if ((!documentReady && !this.verificationRequired) || checking || window.isDestroyed()) return
+      if (this.required && this.verificationWindow !== window) return
+      if ((!documentReady && !this.required) || checking || window.isDestroyed()) return
       checking = true
       void (async () => {
-        if (!this.verificationRequired) {
+        if (!this.required) {
           if (await window.webContents.mainFrame.executeJavaScript(CHALLENGE_VISIBLE_SCRIPT)) {
-            this.showVerification()
+            this.showVerification(window)
           }
         } else if (Date.now() - lastRecoveryCheckAt >= RECOVERY_CHECK_INTERVAL) {
           lastRecoveryCheckAt = Date.now()
@@ -199,20 +211,20 @@ export class EastmoneyVerification {
     window.on('closed', () => {
       clearTimeout(timeout)
       clearInterval(timer)
-      this.window = null
-      this.verificationRequired = false
-      this.lastCheckAt = Date.now()
+      this.checks.delete(scope)
+      if (this.verificationWindow === window) this.verificationWindow = null
+      this.lastCheckAt[scope] = Date.now()
     })
     const pageUrl =
       responseUrl && isEastmoneyUrl(responseUrl) && responseUrl !== requestUrl
         ? responseUrl
-        : eastmoneyVerificationPageUrl(requestUrl)
-    if (confirmed) this.showVerification()
+        : officialPage
+    if (confirmed) this.showVerification(window)
     void window
       .loadURL(pageUrl, { userAgent: BROWSER_USER_AGENT })
       .catch((error: Error & { code?: string }) => {
         if (window.isDestroyed() || error.code === 'ERR_ABORTED') return
-        if (this.verificationRequired)
+        if (this.verificationWindow === window)
           this.options?.onError('东方财富验证页面加载失败，请稍后重新刷新行情。')
         window.destroy()
       })
@@ -220,14 +232,14 @@ export class EastmoneyVerification {
 
   dispose(): void {
     this.disposed = true
-    this.window?.destroy()
+    for (const window of this.checks.values()) window.destroy()
   }
 
-  private showVerification(): void {
-    if (!this.window || this.window.isDestroyed() || this.verificationRequired) return
-    this.verificationRequired = true
-    this.window.show()
-    this.window.focus()
+  private showVerification(window: BrowserWindow): void {
+    if (window.isDestroyed() || this.required) return
+    this.verificationWindow = window
+    window.show()
+    window.focus()
     this.options?.onRequired(VERIFICATION_MESSAGE)
   }
 }
