@@ -127,6 +127,10 @@ final class MarketNotifications: NSObject, UNUserNotificationCenterDelegate {
     private(set) var authorization: UNAuthorizationStatus?
     private(set) var error: String?
 
+    private var canPost: Bool {
+        authorization == .authorized || authorization == .provisional || authorization == .ephemeral
+    }
+
     struct OpenRequest: Equatable {
         let quoteId: String
         let eventId: String
@@ -150,8 +154,7 @@ final class MarketNotifications: NSObject, UNUserNotificationCenterDelegate {
 
     func post(_ events: [MarketAlertEvent]) async {
         await updateAuthorization()
-        guard authorization == .authorized || authorization == .provisional ||
-                authorization == .ephemeral else { return }
+        guard canPost else { return }
         var failure: String?
         for event in events {
             let content = UNMutableNotificationContent()
@@ -168,6 +171,26 @@ final class MarketNotifications: NSObject, UNUserNotificationCenterDelegate {
             }
         }
         error = failure
+    }
+
+    func postEastmoneyVerification() async {
+        await updateAuthorization()
+        if authorization == .notDetermined {
+            await requestAuthorization()
+        }
+        guard canPost else { return }
+
+        let content = UNMutableNotificationContent()
+        content.title = "东方财富需要安全验证"
+        content.body = "请在验证码窗口完成滑动验证，以恢复行情。"
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        do {
+            try await center.add(request)
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 
     nonisolated func userNotificationCenter(

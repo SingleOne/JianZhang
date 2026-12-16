@@ -858,7 +858,15 @@ if (!hasSingleInstanceLock) {
     })
     eastmoneyHistorySession.verification.configure({
       getParentWindow: () => windowManager?.getMainWindow() ?? null,
-      onRequired: (message) => sendToWindows('data:error', message),
+      onRequired: (message) => {
+        sendToWindows('data:error', message)
+        if (!Notification.isSupported()) return
+        new Notification({
+          title: '东方财富需要安全验证',
+          body: '请在验证码窗口完成滑动验证，以恢复行情。',
+          icon: createAppIcon()
+        }).show()
+      },
       onVerified: () => {
         sendToWindows('eastmoney:verified', undefined)
         void quoteRuntime?.refreshAll('eastmoney-verified').catch((error: unknown) => {
