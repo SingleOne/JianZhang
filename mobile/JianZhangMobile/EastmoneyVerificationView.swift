@@ -6,6 +6,7 @@ struct EastmoneyVerificationView: View {
     @Environment(\.scenePhase) private var scenePhase
     let verification: EastmoneyVerification
     @State private var reload = 0
+    @State private var didNotify = false
 
     var body: some View {
         NavigationStack {
@@ -26,6 +27,11 @@ struct EastmoneyVerificationView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("重新加载", systemImage: "arrow.clockwise") { reload += 1 }
                 }
+            }
+            .onAppear {
+                guard !didNotify else { return }
+                didNotify = true
+                Task { await MarketNotifications.shared.postEastmoneyVerification() }
             }
             .task(id: reload) {
                 await verification.loadChallengePage(reload: reload > 0)
