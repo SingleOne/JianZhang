@@ -131,28 +131,7 @@ struct FullMarketOverviewView: View {
             Text("\(snapshot.falling) 只 · 跌停 \(snapshot.limitDown) 只").foregroundStyle(.green)
         }
         LabeledContent("平盘", value: "\(snapshot.flat) 只")
-        Chart(snapshot.buckets) { bucket in
-            BarMark(x: .value("涨跌区间", bucket.label), y: .value("股票数量", bucket.count))
-                .foregroundStyle(bucket.direction == "up" ? Color.red : bucket.direction == "down" ? Color.green : Color.secondary)
-                .accessibilityLabel(bucket.range)
-                .accessibilityValue("\(bucket.count) 只")
-        }
-        .chartXAxis {
-            AxisMarks(values: ["跌停", "平盘", "涨停"]) { value in
-                AxisValueLabel {
-                    if let label = value.as(String.self) { Text(label).font(.footnote) }
-                }
-            }
-        }
-        .chartYAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { value in
-                AxisGridLine()
-                AxisValueLabel {
-                    if let count = value.as(Int.self) { Text(count.formatted()).font(.footnote) }
-                }
-            }
-        }
-        .frame(height: 152)
+        MarketDistributionChart(buckets: snapshot.buckets)
         DisclosureGroup("各涨跌区间") {
             ForEach(snapshot.buckets) { bucket in
                 LabeledContent(bucket.label, value: "\(bucket.count) 只")
@@ -189,6 +168,117 @@ struct FullMarketOverviewView: View {
         }
     }
 }
+
+private struct MarketDistributionChart: View {
+    let buckets: [MarketDistributionSummary.Bucket]
+    @GestureState private var selectedIndex: Int?
+    @ScaledMetric(relativeTo: .footnote) private var axisPadding: CGFloat = 12
+
+    var body: some View {
+        let selected = selectedIndex.flatMap { buckets.indices.contains($0) ? $0 : nil }
+        // Keep the three tick labels independent of the narrow categorical bar widths.
+        let ticks = buckets.indices.filter { $0 == 0 || $0 == buckets.count / 2 || $0 == buckets.count - 1 }
+        return Chart {
+            ForEach(buckets.indices, id: \.self) { index in
+                let bucket = buckets[index]
+                RectangleMark(
+                    xStart: .value("区间起点", Double(index) - 0.36),
+                    xEnd: .value("区间终点", Double(index) + 0.36),
+                    yStart: .value("基线", 0),
+                    yEnd: .value("股票数量", bucket.count)
+                )
+                .foregroundStyle(bucket.direction == "up" ? Color.red : bucket.direction == "down" ? Color.green : Color.secondary)
+                .opacity(selected == nil || selected == index ? 1 : 0.4)
+                .accessibilityLabel(bucket.range)
+                .accessibilityValue("\(bucket.count) 只")
+            }
+            if let selected {
+                let count = buckets[selected].count
+                RuleMark(x: .value("涨跌区间", Double(selected)))
+                    .foregroundStyle(.secondary)
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .accessibilityHidden(true)
+                RuleMark(y: .value("股票数量", count))
+                    .foregroundStyle(.secondary)
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .accessibilityHidden(true)
+                PointMark(x: .value("涨跌区间", Double(selected)), y: .value("股票数量", count))
+                    .foregroundStyle(.primary)
+                    .symbolSize(30)
+                    .accessibilityHidden(true)
+            }
+        }
+        .chartXScale(domain: -0.5...max(0.5, Double(buckets.count) - 0.5),
+                     range: .plotDimension(padding: axisPadding))
+        .chartXAxis {
+            AxisMarks(values: ticks.map(Double.init)) { value in
+                AxisValueLabel(centered: false, anchor: .top) {
+                    if let index = value.as(Double.self).map(Int.init), buckets.indices.contains(index) {
+                        Text(buckets[index].label).font(.footnote).fixedSize()
+                    }
+                }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(values: .automatic(desiredCount: 4)) { value in
+                AxisGridLine()
+                AxisValueLabel {
+                    if let count = value.as(Int.self) { Text(count.formatted()).font(.footnote) }
+                }
+            }
+        }
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                if let frame = proxy.plotFrame {
+                    let plot = geometry[frame]
+                    Color.clear
+                        .frame(width: plot.width, height: plot.height)
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(
+                            DragGesture(minimumDistance: 0)
+                                .updating($selectedIndex) { touch, index, _ in
+                                    let x = proxy.value(atX: touch.location.x, as: Double.self)
+                                    index = bucketIndex(at: x)
+                                }
+                        )
+                        .overlay(alignment: (selected ?? 0) < buckets.count / 2 ? .topTrailing : .topLeading) {
+                            if let selected {
+                                let bucket = buckets[selected]
+                                Text("\(bucket.label) · \(bucket.count) 只")
+                                    .font(.footnote.weight(.semibold))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(.regularMaterial, in: Capsule())
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .position(x: plot.midX, y: plot.midY)
+                }
+            }
+        }
+        .frame(height: 152)
+    }
+
+    private func bucketIndex(at x: Double?) -> Int? {
+        guard let x, !buckets.isEmpty else { return nil }
+        return min(buckets.count - 1, max(0, Int(x.rounded())))
+    }
+}
+
+#if DEBUG
+#Preview("涨跌分布 · 按住滑动") {
+    let samples = [
+        ("跌停", 8), ("低于-8%", 0), ("-8~-6%", 31), ("-6~-4%", 87),
+        ("-4~-2%", 316), ("-2~0%", 1240), ("平盘", 98), ("0~2%", 1687),
+        ("2~4%", 592), ("4~6%", 214), ("6~8%", 77), ("高于8%", 27), ("涨停", 63)
+    ]
+    List {
+        MarketDistributionChart(buckets: samples.enumerated().map { index, sample in
+            .init(label: sample.0, range: sample.0, direction: index < 6 ? "down" : index == 6 ? "flat" : "up", count: sample.1)
+        })
+    }
+}
+#endif
 
 private struct MarketTurnoverTrend: View {
     let history: MarketTurnoverHistory

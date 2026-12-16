@@ -3,10 +3,12 @@ import SwiftUI
 struct StockLedgerView: View {
     enum Page {
         case trades, history
+        case batch(id: String, title: String)
 
         var title: String {
             switch self {
             case .trades: "成交明细"
+            case .batch(_, let title): "\(title) · 批次成交"
             case .history: "T 批次历史"
             }
         }
@@ -34,6 +36,8 @@ struct StockLedgerView: View {
                             TradeRow(trade: entry.trade, boundary: entry.positionBoundary)
                         }
                     }
+                case .batch(let id, _):
+                    batchTrades(ledger, id: id)
                 case .history:
                     if ledger.history.isEmpty {
                         Text("暂无已结算批次").foregroundStyle(.secondary)
@@ -69,6 +73,27 @@ struct StockLedgerView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: LoadID(revision: store.ledgerRevision, retry: retry)) {
             await load()
+        }
+    }
+
+    @ViewBuilder
+    private func batchTrades(_ ledger: Portfolio.StockLedger, id: String) -> some View {
+        let trades = ledger.activeBatchTrades[id] ?? []
+        if trades.isEmpty {
+            Text("暂无关联成交").foregroundStyle(.secondary)
+        } else {
+            let originals = Dictionary(uniqueKeysWithValues: ledger.trades.map { ($0.id, $0) })
+            ForEach(trades, id: \.identity) { trade in
+                if let entry = originals[trade.identity] {
+                    NavigationLink {
+                        LedgerTradeView(stock: stock, original: entry, store: store)
+                    } label: {
+                        BatchTradeRow(trade: trade, boundary: entry.positionBoundary)
+                    }
+                } else {
+                    BatchTradeRow(trade: trade)
+                }
+            }
         }
     }
 
@@ -116,6 +141,20 @@ private struct TradeRow: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+}
+
+private struct BatchTradeRow: View {
+    let trade: Portfolio.TradeDetails
+    var boundary: Portfolio.LedgerTrade.PositionBoundary?
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            TradeRow(trade: trade, boundary: boundary)
+            Text("分摊费用 \(amount(trade.fees, currency: trade.currency))")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 }
@@ -293,12 +332,7 @@ private struct SettledBatchView: View {
                     Text("暂无关联成交").foregroundStyle(.secondary)
                 }
                 ForEach(batch.trades, id: \.identity) { trade in
-                    VStack(alignment: .trailing, spacing: 4) {
-                        TradeRow(trade: trade)
-                        Text("分摊费用 \(amount(trade.fees, currency: trade.currency))")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
+                    BatchTradeRow(trade: trade)
                 }
             }
         }

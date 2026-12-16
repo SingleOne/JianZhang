@@ -58,7 +58,7 @@ struct StockDetailView: View {
                     .accessibilityLabel("个股提醒与通知")
                 }
             }
-            if page == .tPosition && !stock.tradeAccounts.isEmpty {
+            if showsLedger && !stock.tradeAccounts.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("记录成交", systemImage: "plus") { recording = true }
                 }
@@ -144,6 +144,11 @@ struct StockDetailView: View {
         }
         ForEach(stock.tBatches) { batch in
             Section(batch.title) {
+                NavigationLink {
+                    StockLedgerView(stock: stock, store: store, page: .batch(id: batch.id, title: batch.title))
+                } label: {
+                    LabeledContent("本批次成交", value: "\(batch.tradeCount) 笔")
+                }
                 if !batch.accountNames.isEmpty {
                     LabeledContent("成交账户", value: batch.accountNames.joined(separator: "、"))
                 }

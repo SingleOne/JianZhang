@@ -335,6 +335,7 @@ struct Portfolio: Decodable {
 
         let id: String
         let sequence: Int
+        let tradeCount: Int
         let accountNames: [String]
         let currency: String
         let direction: Direction
@@ -355,6 +356,7 @@ struct Portfolio: Decodable {
 
     struct StockLedger: Decodable {
         let trades: [LedgerTrade]
+        let activeBatchTrades: [String: [TradeDetails]]
         let history: [SettledBatch]
     }
 

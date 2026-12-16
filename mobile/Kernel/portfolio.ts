@@ -224,6 +224,7 @@ function activeTBatches(stock: WatchStock, state: AppState, latest: number | nul
     return {
       id: batch.id,
       sequence: batch.sequence,
+      tradeCount: trades.length,
       accountNames,
       currency,
       direction,
@@ -288,7 +289,7 @@ function queueTrade(ledger: string, pending: string, draft: string, quotes = '[]
   return JSON.stringify(trade)
 }
 
-function stockLedger(ledger: string, pending: string, quoteId: string) {
+export function stockLedger(ledger: string, pending: string, quoteId: string) {
   const { state } = applyMobileTrades(parseMobileState(ledger), JSON.parse(pending))
   const book = toStockTradingBook(state.stockTradingBooks[quoteId], quoteId)
   const market = marketFromQuoteId(quoteId)
@@ -312,6 +313,13 @@ function stockLedger(ledger: string, pending: string, quoteId: string) {
     tradedAt: record.tradedAt,
     note: record.note
   })
+
+  const legacyAccounts = new Map<TTradeRecord, string>()
+  for (const [accountId, account] of Object.entries(book.accounts)) {
+    for (const trade of account.tradeRecords) {
+      if (!trade.accountId) legacyAccounts.set(trade, accountId)
+    }
+  }
 
   const trades = Object.entries(book.accounts)
     .flatMap(([accountId, account]) =>
@@ -337,6 +345,22 @@ function stockLedger(ledger: string, pending: string, quoteId: string) {
     )
     .sort((a, b) => b.trade.tradedAt.localeCompare(a.trade.tradedAt))
 
+  const batchTrades = (batch: (typeof batches)[number]) =>
+    getBatchTrades(book, batch)
+      .reverse()
+      .map((trade) => {
+        const allocation = getTradeBatchAllocationAmounts(trade, batch)
+        const accountId = trade.accountId ?? legacyAccounts.get(trade) ?? 'default:' + market
+        return {
+          ...tradeDetails(trade, accountId),
+          quantity: allocation.tQuantity,
+          fees: allocation.tFees
+        }
+      })
+
+  const activeBatchTrades = Object.fromEntries(
+    batches.filter((batch) => !batch.settlement).map((batch) => [batch.id, batchTrades(batch)])
+  )
   const history = batches
     .flatMap((batch) => {
       const settlement = batch.settlement
@@ -348,20 +372,13 @@ function stockLedger(ledger: string, pending: string, quoteId: string) {
           direction: batch.direction ?? 'forward',
           currency,
           ...settlement,
-          trades: getBatchTrades(book, batch).reverse().map((trade) => {
-            const allocation = getTradeBatchAllocationAmounts(trade, batch)
-            return {
-              ...tradeDetails(trade, trade.accountId ?? 'default:' + market),
-              quantity: allocation.tQuantity,
-              fees: allocation.tFees
-            }
-          })
+          trades: batchTrades(batch)
         }
       ]
     })
     .sort((a, b) => b.settledAt.localeCompare(a.settledAt))
 
-  return JSON.stringify({ trades, history })
+  return JSON.stringify({ trades, activeBatchTrades, history })
 }
 
 function marketOpenQuoteIds(calendarJson: string, quoteIds: string[], timestamp: number) {

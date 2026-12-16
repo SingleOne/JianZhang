@@ -61,6 +61,7 @@ struct PortfolioProfitCalendarView: View {
                 if let result {
                     LabeledContent(annual ? "本年收益" : "本月收益") {
                         Text(amount(result.total.amount, currency: "CNY"))
+                            .fixedSize(horizontal: false, vertical: true)
                             .foregroundStyle(direction(result.total.amount))
                     }
                     if result.total.hasMissingData {
@@ -141,6 +142,7 @@ struct PortfolioProfitCalendarView: View {
             } label: {
                 LabeledContent(month.month) {
                     Text(month.amount == nil && month.hasMissingData == true ? "数据不足" : amount(month.amount, currency: "CNY"))
+                        .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(direction(month.amount))
                 }
             }
@@ -164,8 +166,8 @@ struct PortfolioProfitCalendarView: View {
                     Text(weekday).font(.footnote).foregroundStyle(.secondary)
                 }
                 ForEach(0..<offset, id: \.self) { _ in Color.clear.frame(height: 38) }
-                ForEach(result.days) { day in
-                    dayCell(day, today: result.today)
+                ForEach(Array(result.days.enumerated()), id: \.element.id) { index, day in
+                    dayCell(day, today: result.today, column: (offset + index) % 7)
                 }
             }
             if let day = result.days.first(where: { $0.date == selectedDay }) {
@@ -175,16 +177,14 @@ struct PortfolioProfitCalendarView: View {
         .listRowInsets(EdgeInsets(top: 10, leading: 8, bottom: 10, trailing: 8))
     }
 
-    private func dayCell(_ day: ProfitCalendarResult.Day, today: String) -> some View {
+    private func dayCell(_ day: ProfitCalendarResult.Day, today: String, column: Int) -> some View {
         Button {
             selectedDay = day.date
         } label: {
             VStack(spacing: 3) {
                 Text(String(day.date.suffix(2))).fontWeight(day.date == today ? .bold : .regular)
                 if let value = day.value {
-                    Text(value.formatted(.number.notation(.compactName).precision(.fractionLength(0...1))))
-                        .lineLimit(1)
-                        .foregroundStyle(direction(value))
+                    dayAmount(value, column: column)
                 } else if day.hasRecord {
                     Text("--").foregroundStyle(.secondary)
                 }
@@ -205,8 +205,23 @@ struct PortfolioProfitCalendarView: View {
         .accessibilityValue(day.value.map { amount($0, currency: "CNY") } ?? (day.hasRecord ? "数据不足" : "无收益记录"))
     }
 
+    private func dayAmount(_ value: Double, column: Int) -> some View {
+        let number = Text(value.formatted(.number.grouping(.never).precision(.fractionLength(2))))
+            .fixedSize(horizontal: true, vertical: false)
+        // Overflow toward the inside of the calendar without widening the button's hit area.
+        let alignment: Alignment = column == 0 ? .leading : column == 6 ? .trailing : .center
+        return ViewThatFits(in: .horizontal) {
+            number.frame(maxWidth: .infinity)
+            number.font(.caption.width(.condensed))
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: alignment)
+        .foregroundStyle(direction(value))
+        .allowsHitTesting(false)
+    }
+
     private func dayValue(_ day: ProfitCalendarResult.Day) -> some View {
         Text(day.value == nil && day.hasRecord ? "数据不足" : amount(day.value, currency: "CNY"))
+            .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(direction(day.value))
     }
 
