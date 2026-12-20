@@ -57,6 +57,12 @@ struct StockDetailView: View {
                     }
                     .accessibilityLabel("个股提醒与通知")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(value: PortfolioView.Route.tPosition(stock.id)) {
+                        Image(uiImage: StockActionIcons.tPosition)
+                    }
+                    .accessibilityLabel("T 仓管理")
+                }
             }
             if showsLedger && !stock.tradeAccounts.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {

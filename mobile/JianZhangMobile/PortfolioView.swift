@@ -132,9 +132,7 @@ struct PortfolioView: View {
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             store.liveActivity.restore()
-            await store.restore()
-            store.liveActivity.publish(from: store.portfolio)
-            await store.synchronizeLedger()
+            await store.openLedger()
         }
         .task(id: schedule) {
             guard schedule.phase == .active, let settings = schedule.settings else { return }
@@ -290,7 +288,7 @@ struct PortfolioView: View {
                 }
                 .listSectionSeparator(.hidden, edges: .top)
             } else {
-                PortfolioLedgerPrompt(connect: connectLedger)
+                PortfolioLedgerPrompt(store: store, connect: connectLedger)
             }
         }
         .listStyle(.plain)
@@ -511,15 +509,18 @@ struct PortfolioView: View {
 
     private var overview: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let summary = store.portfolio?.summary {
+            let summary = store.portfolio?.summary
+            if summary != nil || store.ledgerStatus == .loading {
                 HStack(spacing: 8) {
-                    ProfitLabel(title: "今日总收益", value: summary.todayProfit,
-                                percentage: summary.todayProfitPercent)
-                    ProfitLabel(title: "持仓收益", value: summary.totalProfit,
-                                percentage: summary.profitPercent)
+                    ProfitLabel(title: "今日总收益", value: summary?.todayProfit,
+                                percentage: summary?.todayProfitPercent)
+                    ProfitLabel(title: "持仓收益", value: summary?.totalProfit,
+                                percentage: summary?.profitPercent)
                 }
+                .redacted(reason: summary == nil ? .placeholder : [])
+                .accessibilityHidden(summary == nil)
             }
-            syncStatus
+            if summary != nil { syncStatus }
         }
     }
 
@@ -566,16 +567,55 @@ struct PortfolioView: View {
 }
 
 struct PortfolioLedgerPrompt: View {
+    let store: PortfolioStore
     let connect: () -> Void
 
     var body: some View {
-        ContentUnavailableView {
-            Label("同步见涨账本", systemImage: "chart.line.uptrend.xyaxis")
-        } description: {
-            Text("使用桌面端的 Gist 地址和同步密码，导入持仓和自选。")
-        } actions: {
-            Button("连接 Gist", action: connect).buttonStyle(.borderedProminent)
+        switch store.ledgerStatus {
+        case .loading:
+            LedgerLoadingView(stage: store.ledgerReadStage)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+        case .unconfigured:
+            ContentUnavailableView {
+                Label("同步见涨账本", systemImage: "chart.line.uptrend.xyaxis")
+            } description: {
+                Text("使用桌面端的 Gist 地址和同步密码，导入持仓和自选。")
+            } actions: {
+                Button("连接 Gist", action: connect).buttonStyle(.borderedProminent)
+            }
+        case .failed(let message):
+            ContentUnavailableView {
+                Label("账本读取失败", systemImage: "exclamationmark.circle")
+            } description: {
+                Text(message)
+            } actions: {
+                Button("重试") { Task { await store.openLedger() } }
+                    .buttonStyle(.borderedProminent)
+                Button("同步设置", action: connect).buttonStyle(.borderless)
+            }
+        case .ready:
+            EmptyView()
         }
+    }
+}
+
+private struct LedgerLoadingView: View {
+    let stage: LedgerReadStage?
+    @State private var showProgress = false
+
+    var body: some View {
+        ProgressView(stage?.rawValue ?? "正在读取账本…")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .opacity(showProgress ? 1 : 0)
+            .accessibilityHidden(!showProgress)
+            .task {
+                // Only delay the indicator, never the ledger itself.
+                try? await Task.sleep(for: .milliseconds(300))
+                if !Task.isCancelled { showProgress = true }
+            }
     }
 }
 
@@ -588,7 +628,7 @@ struct StockSwipeActions: View {
             Button {
                 open(.alerts(stockID))
             } label: {
-                Image(uiImage: StockSwipeIcons.reminder)
+                Image(uiImage: StockActionIcons.reminder)
             }
             .accessibilityLabel("提醒")
             .tint(.orange)
@@ -596,7 +636,7 @@ struct StockSwipeActions: View {
             Button {
                 open(.tPosition(stockID))
             } label: {
-                Image(uiImage: StockSwipeIcons.tPosition)
+                Image(uiImage: StockActionIcons.tPosition)
             }
             .accessibilityLabel("T 仓管理")
             .tint(.blue)
@@ -605,7 +645,7 @@ struct StockSwipeActions: View {
 }
 
 @MainActor
-private enum StockSwipeIcons {
+enum StockActionIcons {
     private static let size = CGSize(width: 24, height: 24)
 
     static let reminder = render {

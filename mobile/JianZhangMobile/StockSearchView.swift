@@ -35,8 +35,10 @@ struct StockSearchView: View {
         let existing = Set(store.portfolio?.stocks.map(\.id) ?? [])
 
         List {
-            if store.portfolio == nil {
+            if store.ledgerStatus == .unconfigured {
                 Button("连接 Gist 同步账本后，可添加自选股票", action: connectLedger)
+            } else if case .failed = store.ledgerStatus {
+                Button("账本读取失败，查看同步设置", action: connectLedger)
             }
             if store.eastmoney.challengeID != nil {
                 Button("完成东方财富安全验证", systemImage: "hand.raised", action: verify)

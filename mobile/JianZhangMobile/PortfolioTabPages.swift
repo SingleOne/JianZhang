@@ -140,7 +140,7 @@ struct TradingOverviewView: View {
                     }
                 }
             } else {
-                PortfolioLedgerPrompt(connect: connectLedger)
+                PortfolioLedgerPrompt(store: store, connect: connectLedger)
             }
         }
         .listStyle(.insetGrouped)

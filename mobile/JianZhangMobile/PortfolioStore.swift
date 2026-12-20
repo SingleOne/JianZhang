@@ -68,6 +68,7 @@ final class PortfolioStore {
     private var snapshot: Snapshot?
     private var connection = GistConnection()
     private var needsConnectionRestore = false
+    private var isOpeningLedger = true
     private var credentials: GistCredentials? { connection.credentials }
     private(set) var portfolio: Portfolio?
     private(set) var research: MobileResearch?
@@ -157,13 +158,36 @@ final class PortfolioStore {
     var hasPendingWatchlistOrder: Bool { snapshot?.pendingWatchlistOrder != nil }
     var pendingTrades: [MobileLedgerChange] { snapshot?.pendingTrades ?? [] }
 
-    func restore() async {
+    enum LedgerStatus: Equatable {
+        case loading, unconfigured, ready
+        case failed(String)
+    }
+
+    var ledgerStatus: LedgerStatus {
+        // A restored snapshot is usable while the remote sync is still in flight.
+        if portfolio != nil { return .ready }
+        if isOpeningLedger || synchronizingLedger || ledgerReadStage != nil { return .loading }
+        if let ledgerError { return .failed(ledgerError) }
+        return credentials == nil ? .unconfigured : .failed("未能读取账本，请重试。")
+    }
+
+    func openLedger() async {
+        if portfolio == nil { isOpeningLedger = true }
+        await restore()
+        guard !Task.isCancelled else { return }
+        liveActivity.publish(from: portfolio)
+        await synchronizeLedger()
+        if !Task.isCancelled { isOpeningLedger = false }
+    }
+
+    private func restore() async {
         guard snapshot == nil || needsConnectionRestore else { return }
         do {
             try await lockLedger()
             defer { isRefreshing = false }
             connection = try GistConnection.load()
             needsConnectionRestore = false
+            ledgerError = nil
             guard let credentials, snapshot?.gistID != credentials.gistID,
                   let cached = try readSnapshot(), cached.gistID == credentials.gistID else { return }
             try await apply(cached)
