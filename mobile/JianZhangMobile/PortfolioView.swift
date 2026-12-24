@@ -199,7 +199,16 @@ struct PortfolioView: View {
     }
 
     private var settingsButton: some View {
-        Button("设置", systemImage: "gearshape") { presentedSheet = .settings }
+        let syncing = store.syncingGist
+        return Button {
+            presentedSheet = .settings
+        } label: {
+            Image(systemName: "gearshape")
+                .modifier(ToolbarIconRotation(active: syncing))
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("设置")
+        .accessibilityValue(syncing ? "正在同步 Gist" : "")
     }
 
     private var alertsButton: some View {
@@ -227,7 +236,7 @@ struct PortfolioView: View {
     }
 
     private var refreshButton: some View {
-        let refreshing = requestingQuotes || store.refreshingPortfolioQuotes || store.synchronizingLedger
+        let refreshing = requestingQuotes || store.refreshingPortfolioQuotes
         return RefreshIconButton(title: "刷新行情", refreshing: refreshing,
                                  available: store.portfolio?.stocks.isEmpty == false) {
             guard !requestingQuotes else { return }
@@ -240,7 +249,7 @@ struct PortfolioView: View {
     }
 
     private var marketRefreshButton: some View {
-        let refreshing = requestingIndices || store.refreshingMarketQuotes || store.synchronizingLedger
+        let refreshing = requestingIndices || store.refreshingMarketQuotes
         return RefreshIconButton(title: "刷新指数", refreshing: refreshing) {
             guard !requestingIndices else { return }
             requestingIndices = true
@@ -872,8 +881,20 @@ struct RoundedGroupTabs<Option: Hashable>: View {
     }
 }
 
-struct RefreshIconButton: View {
+private struct ToolbarIconRotation: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        let spins = active && !reduceMotion
+        TimelineView(.animation(paused: !spins)) { timeline in
+            let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
+            content.rotationEffect(.degrees(spins ? phase * 360 : 0))
+        }
+    }
+}
+
+struct RefreshIconButton: View {
     @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 25
     let title: String
     let refreshing: Bool
@@ -881,15 +902,11 @@ struct RefreshIconButton: View {
     let action: () -> Void
 
     var body: some View {
-        let spins = refreshing && !reduceMotion
         Button(action: action) {
-            TimelineView(.animation(paused: !spins)) { timeline in
-                let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
-                RefreshArrow()
-                    .stroke(style: StrokeStyle(lineWidth: iconSize / 12, lineCap: .round, lineJoin: .round))
-                    .frame(width: iconSize, height: iconSize)
-                    .rotationEffect(.degrees(spins ? phase * 360 : 0))
-            }
+            RefreshArrow()
+                .stroke(style: StrokeStyle(lineWidth: iconSize / 12, lineCap: .round, lineJoin: .round))
+                .frame(width: iconSize, height: iconSize)
+                .modifier(ToolbarIconRotation(active: refreshing))
         }
         .accessibilityLabel(title)
         .accessibilityValue(refreshing ? "正在刷新" : "")

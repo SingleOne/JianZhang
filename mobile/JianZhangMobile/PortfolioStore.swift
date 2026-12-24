@@ -40,6 +40,9 @@ final class PortfolioStore {
     private(set) var refreshingPortfolioQuotes = false
     private(set) var synchronizingLedger = false
     private(set) var ledgerReadStage: LedgerReadStage?
+    private var uploadingGist = false
+    var syncingGist: Bool { synchronizingLedger || ledgerReadStage != nil || uploadingGist }
+
     private(set) var marketOverview = UserDefaults.standard.data(forKey: marketOverviewKey).flatMap {
         try? JSONDecoder().decode(MarketOverviewSnapshot.self, from: $0)
     } ?? MarketOverviewSnapshot()
@@ -361,6 +364,8 @@ final class PortfolioStore {
             throw MobileError.message("尚未读取指数选项")
         }
         let selection = marketIndexCatalog.options.map(\.id).filter { ids.contains($0) }
+        uploadingGist = true
+        defer { uploadingGist = false }
         let result = try await GistBackup(kernel: kernel).uploadChanges(
             credentials, account: account, marketIndexIds: selection)
         snapshot.updateBackup(result)
@@ -509,6 +514,8 @@ final class PortfolioStore {
         guard let credentials else { throw MobileError.message("请先连接 Gist 同步账本") }
         guard let account = connection.account else { throw MobileError.message("请先登录 GitHub") }
         guard var snapshot, !pendingTrades.isEmpty || hasPendingWatchlistOrder else { return }
+        uploadingGist = true
+        defer { uploadingGist = false }
         let result = try await GistBackup(kernel: kernel).uploadChanges(
             credentials, account: account, trades: pendingTrades, watchlistOrder: snapshot.pendingWatchlistOrder)
         snapshot.updateBackup(result)
