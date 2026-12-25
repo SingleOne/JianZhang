@@ -101,11 +101,29 @@ struct HoldingsOverviewView<Header: View>: View {
 
     private func holdingRow(_ stock: Portfolio.Stock) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(stock.name).font(.headline)
-                Text(stock.code + (stock.market.map { " · " + $0 } ?? ""))
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                let name = Text(stock.name).font(.headline)
+                let code = Text(stock.code + (stock.market.map { " · " + $0 } ?? ""))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        name
+                        code
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        name
+                        code
+                    }
+                }
+                Spacer(minLength: 0)
+                let price = StockNumber.price(stock.quote?.latest, currency: stock.quote?.currency)
+                AnimatedStockNumber(number: price, alignment: .trailing)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .layoutPriority(1)
+                    .accessibilityLabel("现价 " + price.text)
             }
             if let position = stock.position, let profit = stock.holdingProfit {
                 HoldingSummary(position: position, metrics: stock.metrics, holdingProfit: profit)

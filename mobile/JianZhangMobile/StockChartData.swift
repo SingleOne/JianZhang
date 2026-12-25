@@ -103,6 +103,15 @@ struct StockChartData: Decodable, Sendable {
     let bars: [Bar]
     let axis: [Tick]
     let lastX: Int
+
+    // Only use a quote from the last plotted minute, excluding stale and after-hours quotes.
+    func quoteAtLastMinute(_ quote: MarketQuote?) -> MarketQuote? {
+        guard let quote, let date = parseQuoteDate(quote.dataAt), let last = bars.last,
+              let zone = TimeZone(identifier: quote.market == "US" ? "America/New_York" : "Asia/Shanghai")
+        else { return nil }
+        let local = date.formatted(Date.ISO8601FormatStyle(dateTimeSeparator: .space, timeZone: zone))
+        return local.prefix(16) == last.time ? quote : nil
+    }
 }
 
 struct StockChartEndpoint: Sendable {

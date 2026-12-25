@@ -8,6 +8,7 @@ struct StockChartsView: View {
     @State private var charts: [StockChartRequest: StockChartData] = [:]
     @State private var errors: [StockChartRequest: String] = [:]
     @State private var retry = 0
+    @State private var marketClosed = false
 
     let stock: Portfolio.Stock
     let store: PortfolioStore
@@ -49,7 +50,8 @@ struct StockChartsView: View {
 
             if let chart = charts[request] {
                 let currency = stock.quote?.currency ?? (stock.market == "US" ? "USD" : stock.market == "HK" ? "HKD" : "CNY")
-                StockPricePlot(data: chart, period: period, currency: currency)
+                StockPricePlot(data: chart, period: period, currency: currency,
+                               marketClosed: marketClosed, quote: stock.quote)
                     .id(request)
             } else if errors[request] == nil {
                 ProgressView("正在读取\(period.title)行情")
@@ -74,16 +76,17 @@ struct StockChartsView: View {
     private func monitor(_ refresh: RefreshID) async {
         guard refresh.canLoad else { return }
         await load(refresh.request)
-        guard refresh.automatic else { return }
+        guard refresh.automatic || refresh.request.period == .intraday else { return }
 
         do {
             let interval = try await store.chartRefreshInterval(refresh.request.period)
-            var wasOpen = try await store.isChartMarketOpen(refresh.request.quoteId)
+            var open = try await store.isChartMarketOpen(refresh.request.quoteId)
             while !Task.isCancelled {
-                try await Task.sleep(for: wasOpen ? interval : .seconds(30))
-                let open = try await store.isChartMarketOpen(refresh.request.quoteId)
-                if open || wasOpen { await load(refresh.request) }
-                wasOpen = open
+                marketClosed = !open
+                try await Task.sleep(for: refresh.automatic && open ? interval : .seconds(30))
+                let wasOpen = open
+                open = try await store.isChartMarketOpen(refresh.request.quoteId)
+                if refresh.automatic && (open || wasOpen) { await load(refresh.request) }
             }
         } catch {
             if !Task.isCancelled { errors[refresh.request] = error.localizedDescription }
@@ -117,6 +120,8 @@ private struct StockPricePlot: View {
     let data: StockChartData
     let period: StockChartPeriod
     let currency: String
+    let marketClosed: Bool
+    let quote: MarketQuote?
     @State private var selection: Double?
 
     private var selectedBar: StockChartData.Bar? {
@@ -168,7 +173,7 @@ private struct StockPricePlot: View {
 
         VStack(alignment: .leading, spacing: 6) {
             if let current {
-                inspector(current)
+                inspector(current, session: intraday && marketClosed && selected == nil)
             }
 
             Chart {
@@ -305,19 +310,25 @@ private struct StockPricePlot: View {
             .foregroundStyle(direction(bar.close - bar.open).opacity(0.55))
     }
 
-    private func inspector(_ bar: StockChartData.Bar) -> some View {
-        let compactVolume = bar.volume.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)))
-        let volume = Text("成交量 \(compactVolume)")
-            .accessibilityLabel("成交量 \(bar.volume.formatted())")
+    private func inspector(_ bar: StockChartData.Bar, session: Bool) -> some View {
+        let snapshot = session ? data.quoteAtLastMinute(quote) : nil
+        let volumeValue = session ? (snapshot?.volume ?? data.bars.reduce(0) { $0 + $1.volume }) : bar.volume
+        let lots = snapshot?.volumeUnit.map { $0 == "lot" } ?? (currency == "CNY")
+        let unit = session ? (lots ? "手" : "股") : ""
+        let compactVolume = volumeValue.formatted(.number.notation(.compactName).precision(.fractionLength(0...2)))
+        let volume = Text("成交量 \(compactVolume)\(unit)")
+            .accessibilityLabel("成交量 \(volumeValue.formatted())\(unit)")
 
         return Group {
             if period == .intraday {
-                let time = Text(bar.time.suffix(5)).foregroundStyle(.secondary)
+                let time = Text(session ? data.tradingDate : String(bar.time.suffix(5))).foregroundStyle(.secondary)
+                let price = Text("价格 \(quotePrice(bar.close, currency: currency))")
+                    .foregroundStyle(intradayTint)
+                let average = Text("均价 \(quotePrice(bar.averagePrice ?? snapshot?.averagePrice, currency: currency))")
+                    .foregroundStyle(.orange)
                 let metrics = HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("价格 \(quotePrice(bar.close, currency: currency))")
-                        .foregroundStyle(intradayTint)
-                    Text("均价 \(quotePrice(bar.averagePrice, currency: currency))")
-                        .foregroundStyle(.orange)
+                    price
+                    average
                     volume
                 }
 
@@ -331,6 +342,12 @@ private struct StockPricePlot: View {
                     VStack(alignment: .leading, spacing: 3) {
                         time
                         metrics
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        time
+                        price
+                        average
+                        volume
                     }
                 }
             } else {
