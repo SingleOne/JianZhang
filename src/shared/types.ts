@@ -2943,7 +2943,15 @@ export interface UserDataBackupSummary {
 
 export const GIST_SYNC_PROVIDERS = ['github', 'gitee'] as const
 export type GistSyncProvider = (typeof GIST_SYNC_PROVIDERS)[number]
-export const GIST_SYNC_LABELS: Record<GistSyncProvider, string> = { github: 'GitHub', gitee: 'Gitee' }
+export const GIST_SYNC_LABELS: Record<GistSyncProvider, string> = {
+  github: 'GitHub',
+  gitee: 'Gitee'
+}
+
+export interface GistSyncRequest {
+  provider: GistSyncProvider
+  action: 'upload' | 'restore'
+}
 
 export interface GistSyncSettings {
   connectionAvailable: boolean
@@ -3206,6 +3214,8 @@ export interface StockDesktopApi {
   ) => Promise<GistSyncUploadResult>
   downloadUserDataFromGist: (provider: GistSyncProvider) => Promise<ConfigImportResult>
   applyGistRestore: (importId: string, source: GistSyncBackupSource) => Promise<void>
+  onGistSyncRequest: (callback: (request: GistSyncRequest) => void) => () => void
+  notifyGistSyncProblem: (request: GistSyncRequest, problem: 'busy' | 'failed') => void
   hideWindow: () => Promise<void>
   quitApp: () => Promise<void>
   getStopLossSnapshots: () => Promise<StopLossSnapshot[]>

@@ -8,6 +8,7 @@ import type {
   DailyMarketScanState,
   DividendFinancingUpdateProgress,
   FundamentalUpdateProgress,
+  GistSyncRequest,
   OptionalModulesState,
   StockQuote,
   StockSelectionRequest,
@@ -138,6 +139,9 @@ const api: StockDesktopBridge = {
   downloadUserDataFromGist: (provider) => ipcRenderer.invoke('gist-sync:download', provider),
   applyGistRestore: (importId, source) =>
     ipcRenderer.invoke('gist-sync:restore-apply', importId, source),
+  onGistSyncRequest: (callback) => subscribe<GistSyncRequest>('gist-sync:request', callback),
+  notifyGistSyncProblem: (request, problem) =>
+    ipcRenderer.send('gist-sync:problem', request, problem),
   hideWindow: () => ipcRenderer.invoke('app:hide'),
   quitApp: () => ipcRenderer.invoke('app:quit'),
   getStopLossSnapshots: () => ipcRenderer.invoke('stop-loss:get'),

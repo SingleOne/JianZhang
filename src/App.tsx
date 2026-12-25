@@ -29,7 +29,8 @@ import {
   CircleCheck,
   RefreshCw,
   Signal,
-  WifiOff
+  WifiOff,
+  X
 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { AppTitlebar, MarketTradingState } from './components/AppTitlebar'
@@ -70,7 +71,11 @@ import {
   startStockTracking,
   stopStockTracking
 } from './lib/stock-tracking'
-import { GIST_SYNC_LABELS, getDailyScanWatchlistGroup, getTrackingWatchlistGroup } from './shared/types'
+import {
+  GIST_SYNC_LABELS,
+  getDailyScanWatchlistGroup,
+  getTrackingWatchlistGroup
+} from './shared/types'
 import packageInfo from '../package.json'
 import type {
   AppSettings,
@@ -190,6 +195,7 @@ export default function App() {
     null
   )
   const completionNotifications = useCompletionNotifications()
+  const currentNotification = completionNotifications[0]
   const [detailNavigationRequest, setDetailNavigationRequest] =
     useState<StockDetailNavigationRequest | null>(null)
   const [source, setSource] = useState<'eastmoney' | 'demo'>('eastmoney')
@@ -212,7 +218,6 @@ export default function App() {
   }, [])
   const [configBusy, setConfigBusy] = useState(false)
   const [cacheBusy, setCacheBusy] = useState(false)
-  const [gistUploadNotice, setGistUploadNotice] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loadedDialogs, setLoadedDialogs] = useState<Set<DeferredDialogId>>(() => new Set())
@@ -1040,8 +1045,14 @@ export default function App() {
     setSelectedQuoteId((current) => (current === quoteId ? null : quoteId))
   }, [])
 
-  const openCompletionNotification = useCallback((notification: AppCompletionNotification) => {
-    void dataCenter.completionNotifications.dismiss(notification.id).catch(() => undefined)
+  const clearCompletionNotifications = (id?: string) => {
+    const notifications = dataCenter.completionNotifications
+    const saved = id === undefined ? notifications.replace([]) : notifications.dismiss(id)
+    void saved.catch(() => reportError('通知清除结果未能保存，重启后可能再次显示'))
+  }
+
+  const openCompletionNotification = (notification: AppCompletionNotification) => {
+    clearCompletionNotifications(notification.id)
     setSelectedQuoteId(notification.quoteId)
     setDetailNavigationRequest({
       id: notification.id,
@@ -1049,7 +1060,7 @@ export default function App() {
       target: notification.target,
       scrollAlignment: 'sticky-top'
     })
-  }, [])
+  }
 
   const handleDetailNavigationHandled = useCallback((requestId: string) => {
     setDetailNavigationRequest((current) => (current?.id === requestId ? null : current))
@@ -1155,6 +1166,13 @@ export default function App() {
           : `导入后将用文件中的 ${result.state.watchlist.length} 只股票和全部设置覆盖当前配置。`,
         confirmLabel: gistSource ? '恢复并重启' : importId ? '导入并重启' : '继续导入',
         loadingLabel: gistSource ? '恢复中…' : '导入中…',
+        onBusy: gistSource
+          ? () =>
+              stockApi.notifyGistSyncProblem(
+                { provider: gistSource.provider, action: 'restore' },
+                'busy'
+              )
+          : undefined,
         onConfirm: importId
           ? () =>
               gistSource
@@ -1166,11 +1184,7 @@ export default function App() {
       if (!confirmed) return false
 
       if (result.importId) {
-        reportSuccess(
-          gistSource
-            ? `已从 ${sourceLabel} 恢复用户数据，应用正在重启`
-            : '用户数据导入完成，应用正在重启'
-        )
+        if (!gistSource) reportSuccess('用户数据导入完成，应用正在重启')
       } else {
         const saved = await persist((current) => ({ ...result.state!, revision: current.revision }))
         if (!saved) return false
@@ -1197,7 +1211,7 @@ export default function App() {
     restoreBackup: applyImportedData,
     reportError,
     reportSuccess,
-    showUploadNotice: setGistUploadNotice
+    configBusy
   })
 
   const refreshNow = async () => {
@@ -1468,36 +1482,41 @@ export default function App() {
           <span>
             <QuoteUpdateStatus error={error} />
           </span>
-          {gistUploadNotice ? (
+          {currentNotification ? (
             <>
               <span className="status-separator" />
-              <AppButton
-                variant="plain"
-                className="status-completion-notification"
-                onClick={() => setGistUploadNotice('')}
-                title={`${gistUploadNotice}，点击清除`}
-                aria-label={`${gistUploadNotice}，点击清除`}
-              >
-                <CircleCheck size={14} />
-                <span>{gistUploadNotice}</span>
-              </AppButton>
-            </>
-          ) : null}
-          {completionNotifications[0] ? (
-            <>
-              <span className="status-separator" />
-              <button
-                className="status-completion-notification"
-                type="button"
-                onClick={() => openCompletionNotification(completionNotifications[0])}
-                title={`${completionNotifications[0].message}，点击查看`}
-              >
-                <CircleCheck size={14} />
-                <span>{completionNotifications[0].message}</span>
-                {completionNotifications.length > 1 ? (
-                  <em>+{completionNotifications.length - 1}</em>
-                ) : null}
-              </button>
+              <div className="status-notifications" role="group" aria-label="完成通知">
+                <AppButton
+                  variant="plain"
+                  className="status-completion-notification"
+                  onClick={() => openCompletionNotification(currentNotification)}
+                  title={`${currentNotification.message}，点击查看`}
+                >
+                  <CircleCheck size={14} />
+                  <span>{currentNotification.message}</span>
+                  {completionNotifications.length > 1 ? (
+                    <em>+{completionNotifications.length - 1}</em>
+                  ) : null}
+                </AppButton>
+                <AppButton
+                  variant="plain"
+                  className="status-notification-clear"
+                  onClick={() => clearCompletionNotifications(currentNotification.id)}
+                  title="清除当前通知"
+                  aria-label="清除当前通知"
+                >
+                  <X size={14} />
+                </AppButton>
+                <AppButton
+                  variant="plain"
+                  className="status-notification-clear"
+                  disabled={completionNotifications.length === 1}
+                  onClick={() => clearCompletionNotifications()}
+                  title={`清除全部 ${completionNotifications.length} 条通知`}
+                >
+                  清除全部
+                </AppButton>
+              </div>
             </>
           ) : null}
           <span className="status-spacer" />

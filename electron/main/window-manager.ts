@@ -1,12 +1,24 @@
-import { app, BrowserWindow, Menu, MenuItem, nativeTheme, screen, Tray } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  Menu,
+  MenuItem,
+  nativeTheme,
+  Notification,
+  screen,
+  Tray
+} from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getTaskbarVisibleStocks, shouldShowTaskbarTicker } from '../../src/lib/taskbar-visibility'
 import { evaluateStopLoss } from '../../src/shared/stop-loss'
 import { marketFromQuoteId } from '../../src/shared/stock-market'
+import { GIST_SYNC_LABELS, GIST_SYNC_PROVIDERS } from '../../src/shared/types'
 import type {
   AppState,
   AutoRefreshQuoteScope,
+  GistSyncProvider,
+  GistSyncRequest,
   StockSelectionRequest,
   StockQuote,
   TaskbarLayout,
@@ -72,6 +84,8 @@ export class WindowManager {
   private mainWindowHasBeenShown = false
   private mainWindowSelectionReady = false
   private pendingStockSelection: StockSelectionRequest | null = null
+  private mainWindowRendered = false
+  private pendingGistSync: GistSyncRequest | null = null
 
   private readonly handleDisplayMetricsChanged = (): void => {
     this.syncTaskbarWindow()
@@ -260,6 +274,37 @@ export class WindowManager {
     this.pendingStockSelection = null
   }
 
+  private requestGistSync(request: GistSyncRequest): void {
+    this.showMainWindow()
+    if (this.pendingGistSync) {
+      this.showGistSyncNotification(request.provider, '同步未开始', '请先完成当前操作，再重试。')
+      return
+    }
+    this.pendingGistSync = request
+    this.sendPendingGistSync()
+  }
+
+  private sendPendingGistSync(): void {
+    const window = this.getMainWindow()
+    if (!window || !this.mainWindowRendered || !this.pendingGistSync) return
+    window.webContents.send('gist-sync:request', this.pendingGistSync)
+    this.pendingGistSync = null
+  }
+
+  showGistSyncNotification(provider: GistSyncProvider, title: string, body: string): void {
+    if (!Notification.isSupported()) return
+    try {
+      new Notification({
+        title: `${GIST_SYNC_LABELS[provider]} Gist · ${title}`,
+        body,
+        icon: createAppIcon()
+      }).show()
+    } catch (error) {
+      // 已完成的恢复必须继续重启。
+      console.warn('Gist 系统通知发送失败', error)
+    }
+  }
+
   sendToWindows(channel: string, payload: unknown): void {
     this.macMenuBar?.send(channel, payload)
     for (const window of [
@@ -293,6 +338,17 @@ export class WindowManager {
     const menu = Menu.buildFromTemplate([
       { label: '打开见涨', click: () => this.showMainWindow() },
       { label: '立即刷新', click: () => void this.dependencies.refreshQuotes() },
+      { type: 'separator' },
+      ...GIST_SYNC_PROVIDERS.map((provider) => ({
+        label: `${GIST_SYNC_LABELS[provider]} Gist`,
+        submenu: [
+          { label: '上传备份', click: () => this.requestGistSync({ provider, action: 'upload' }) },
+          {
+            label: '下载并恢复备份',
+            click: () => this.requestGistSync({ provider, action: 'restore' })
+          }
+        ]
+      })),
       { type: 'separator' },
       {
         label: `${process.platform === 'darwin' ? '仅菜单栏模式' : '任务栏模式'}${this.taskbarMode ? '  ✓' : ''}`,
@@ -837,8 +893,29 @@ export class WindowManager {
       this.mainWindowSelectionReady = true
       this.sendPendingStockSelection()
     })
-    window.webContents.ipc.once('app:renderer-ready', () => {
+    window.webContents.on('did-start-navigation', (_, _url, inPlace, isMainFrame) => {
+      if (isMainFrame && !inPlace) this.mainWindowRendered = false
+    })
+    window.webContents.ipc.on('gist-sync:problem', (_, request: GistSyncRequest, problem) => {
+      const action = request.action === 'upload' ? '上传' : '下载恢复'
+      if (problem === 'busy') {
+        this.showGistSyncNotification(
+          request.provider,
+          `${action}未开始`,
+          '请先完成当前操作，再重试。'
+        )
+      } else {
+        this.showGistSyncNotification(
+          request.provider,
+          `${action}失败`,
+          '请前往「设置 → 数据 → Gist 同步」，选择对应平台查看原因。'
+        )
+      }
+    })
+    window.webContents.ipc.on('app:renderer-ready', () => {
       window.webContents.setBackgroundThrottling(true)
+      this.mainWindowRendered = true
+      this.sendPendingGistSync()
     })
     window.on('close', (event) => {
       if (!this.dependencies.isQuitting() && this.dependencies.getState().settings.minimizeToTray) {
@@ -852,6 +929,8 @@ export class WindowManager {
         this.mainWindowReady = false
         this.mainWindowSelectionReady = false
         this.pendingStockSelection = null
+        this.mainWindowRendered = false
+        this.pendingGistSync = null
       }
       if (
         process.platform === 'darwin' &&

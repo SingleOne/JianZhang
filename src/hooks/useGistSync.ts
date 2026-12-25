@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useConfirmDialog } from '../components/ConfirmDialog'
 import { stockApi } from '../lib/api'
 import {
@@ -6,6 +6,7 @@ import {
   GIST_SYNC_PROVIDERS,
   type ConfigImportResult,
   type GistSyncProvider,
+  type GistSyncRequest,
   type GitHubDeviceAuthorization
 } from '../shared/types'
 
@@ -16,14 +17,15 @@ export function useGistSync({
   restoreBackup,
   reportError,
   reportSuccess,
-  showUploadNotice
+  configBusy
 }: {
   restoreBackup: (result: ConfigImportResult, tone: 'default') => Promise<boolean>
   reportError: (message: string) => void
   reportSuccess: (message: string) => void
-  showUploadNotice: (message: string) => void
+  configBusy: boolean
 }) {
   const confirm = useConfirmDialog()
+  const backupRunning = useRef(false)
   const [backupAction, setBackupAction] = useState<BackupAction | null>(null)
   const [connectionActions, setConnectionActions] = useState<
     Partial<Record<GistSyncProvider, ConnectionAction | null>>
@@ -68,14 +70,22 @@ export function useGistSync({
 
   const run = async (
     provider: GistSyncProvider,
-    action: ConnectionAction | 'check' | 'restore',
+    action: ConnectionAction | GistSyncRequest['action'],
     task: () => Promise<void>
   ) => {
-    const setAction =
-      action === 'check' || action === 'restore'
-        ? (active: boolean) => setBackupAction(active ? action : null)
-        : (active: boolean) =>
-            setConnectionActions((current) => ({ ...current, [provider]: active ? action : null }))
+    const backup = action === 'upload' || action === 'restore'
+    if (backup && (backupRunning.current || configBusy || connectionActions[provider])) {
+      stockApi.notifyGistSyncProblem({ provider, action }, 'busy')
+      return false
+    }
+    const setAction = (active: boolean) => {
+      if (backup) {
+        backupRunning.current = active
+        setBackupAction(active ? (action === 'upload' ? 'check' : 'restore') : null)
+      } else {
+        setConnectionActions((current) => ({ ...current, [provider]: active ? action : null }))
+      }
+    }
     setAction(true)
     setErrors((current) => ({ ...current, [provider]: '' }))
     try {
@@ -85,14 +95,15 @@ export function useGistSync({
       const message =
         reason instanceof Error ? reason.message : `${GIST_SYNC_LABELS[provider]} 同步操作失败`
       setErrors((current) => ({ ...current, [provider]: message }))
-      reportError(message)
+      if (backup) stockApi.notifyGistSyncProblem({ provider, action }, 'failed')
+      else reportError(message)
       return false
     } finally {
       setAction(false)
     }
   }
 
-  return {
+  const controls = {
     backupAction,
     connectionActions,
     loading,
@@ -145,8 +156,7 @@ export function useGistSync({
         reportSuccess(`${GIST_SYNC_LABELS[provider]} Gist 同步密码已保存到本机`)
       }),
     upload: (provider: GistSyncProvider) =>
-      run(provider, 'check', async () => {
-        showUploadNotice('')
+      run(provider, 'upload', async () => {
         const platform = GIST_SYNC_LABELS[provider]
         const latest = await stockApi.refreshSyncGist(provider)
         if (!latest.syncPasswordReady) throw new Error(`请先设置并保存 ${platform} Gist 同步密码`)
@@ -168,12 +178,10 @@ export function useGistSync({
             : '将加密全部用户数据（含 AI API Key），并创建一个非公开 Gist。',
           confirmLabel: latest.requiresRemoteRestore ? '仍然上传并覆盖' : '确认上传',
           loadingLabel: '上传中…',
+          onBusy: () => stockApi.notifyGistSyncProblem({ provider, action: 'upload' }, 'busy'),
           onConfirm: async () => {
             setBackupAction('upload')
-            const result = await stockApi.uploadUserDataToGist(provider, remoteVersion ?? null)
-            showUploadNotice(
-              `用户数据已加密上传到 ${platform} Gist，版本 ${result.version.slice(0, 7)}`
-            )
+            await stockApi.uploadUserDataToGist(provider, remoteVersion ?? null)
           }
         })
       }),
@@ -183,4 +191,16 @@ export function useGistSync({
         await restoreBackup(result, 'default')
       })
   }
+
+  const currentControls = useRef(controls)
+  useLayoutEffect(() => {
+    currentControls.current = controls
+  })
+  useEffect(() => {
+    return stockApi.onGistSyncRequest(({ provider, action }) => {
+      void currentControls.current[action](provider)
+    })
+  }, [])
+
+  return controls
 }

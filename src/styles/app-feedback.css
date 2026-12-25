@@ -41,6 +41,7 @@
   border-top: 1px solid var(--border);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   user-select: none;
 }
 
@@ -76,9 +77,42 @@
   font-weight: 600;
 }
 
+.status-notifications {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.status-notification-clear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 5px;
+  color: inherit;
+  background: transparent;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.status-notification-clear:hover {
+  color: var(--market-text);
+  background: var(--market-border);
+}
+
+.status-notification-clear:disabled {
+  /* Keep the single-dismiss button in place when only one notification remains. */
+  visibility: hidden;
+}
+
 .status-completion-notification {
   min-width: 0;
-  max-width: min(520px, 44vw);
+  width: min(520px, 32vw);
   height: 24px;
   display: inline-flex;
   align-items: center;
@@ -97,8 +131,10 @@
 }
 
 .status-completion-notification > span {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
+  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

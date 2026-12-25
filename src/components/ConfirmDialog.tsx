@@ -20,6 +20,7 @@ export interface ConfirmDialogOptions {
   dismissible?: boolean
   loadingLabel?: string
   onConfirm?: () => Promise<void>
+  onBusy?: () => void
 }
 
 type ConfirmDialogRequest = ConfirmDialogOptions & {
@@ -126,9 +127,19 @@ function ActiveConfirmDialog({
 export function ConfirmDialogProvider({ children }: { children: ReactNode }) {
   const [request, setRequest] = useState<ConfirmDialogRequest | null>(null)
   const [loading, setLoading] = useState(false)
+  const pending = useRef(false)
 
   const confirm = useCallback<ConfirmDialogFunction>((options) => {
-    return new Promise<boolean>((resolve, reject) => setRequest({ ...options, resolve, reject }))
+    if (pending.current) {
+      options.onBusy?.()
+      return Promise.resolve(false)
+    }
+    pending.current = true
+    return new Promise<boolean>((resolve, reject) => {
+      setRequest({ ...options, resolve, reject })
+    }).finally(() => {
+      pending.current = false
+    })
   }, [])
 
   const finish = useCallback(

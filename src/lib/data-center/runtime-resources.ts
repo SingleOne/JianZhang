@@ -50,15 +50,18 @@ export function createRuntimeResources(
   function gistWrite<T>(
     provider: GistSyncProvider,
     operation: () => Promise<T>,
-    settings: (result: T) => GistSyncSettings | Promise<GistSyncSettings>
+    settings?: (result: T) => GistSyncSettings
   ) {
     const task = writes[provider]
       .catch(() => undefined)
       .then(async () => {
         gist(provider).invalidate(true)
         const result = await operation()
-        const next = await settings(result)
-        if (!disposed) gist(provider).update(next)
+        // A metadata refresh failure must not turn a completed transfer into a second, failed notification.
+        const next = settings
+          ? settings(result)
+          : await transport.getGistSyncSettings(provider).catch(() => undefined)
+        if (!disposed && next) gist(provider).update(next)
         return result
       })
     writes[provider] = task
@@ -123,23 +126,11 @@ export function createRuntimeResources(
         (result) => result
       ),
     uploadUserDataToGist: (provider: GistSyncProvider, expectedRemoteVersion: string | null) =>
-      gistWrite(
-        provider,
-        () => transport.uploadUserDataToGist(provider, expectedRemoteVersion),
-        () => transport.getGistSyncSettings(provider)
-      ),
+      gistWrite(provider, () => transport.uploadUserDataToGist(provider, expectedRemoteVersion)),
     downloadUserDataFromGist: (provider: GistSyncProvider) =>
-      gistWrite(
-        provider,
-        () => transport.downloadUserDataFromGist(provider),
-        () => transport.getGistSyncSettings(provider)
-      ),
+      gistWrite(provider, () => transport.downloadUserDataFromGist(provider)),
     applyGistRestore: (importId: string, source: GistSyncBackupSource) =>
-      gistWrite(
-        source.provider,
-        () => transport.applyGistRestore(importId, source),
-        () => transport.getGistSyncSettings(source.provider)
-      ),
+      gistWrite(source.provider, () => transport.applyGistRestore(importId, source)),
     dispose() {
       disposed = true
       stop?.()

@@ -1099,7 +1099,13 @@ if (!hasSingleInstanceLock) {
           userDataBackupService!.saveMobileResearch(research)
         }
         const { backup, apiKeyCount } = prepareLocalGistBackup()
-        return gistSync[provider].upload(backup, apiKeyCount, expectedRemoteVersion)
+        const result = await gistSync[provider].upload(backup, apiKeyCount, expectedRemoteVersion)
+        windowManager?.showGistSyncNotification(
+          provider,
+          '上传成功',
+          `用户数据已加密上传，版本 ${result.version.slice(0, 7)}`
+        )
+        return result
       },
       downloadUserDataFromGist: async (provider) => {
         const download = await gistSync[provider].download()
@@ -1117,6 +1123,11 @@ if (!hasSingleInstanceLock) {
         applyPreparedUserDataBackup(importId, `${provider}:${version}`, () => {
           service.commitRestore(version)
         })
+        windowManager?.showGistSyncNotification(
+          provider,
+          '恢复成功',
+          '用户数据已恢复，应用正在重启。'
+        )
       },
       clearInactiveFiveLevelAlerts: () => quoteRuntime!.clearInactiveFiveLevelAlerts(),
       sendToWindows,
