@@ -5,7 +5,6 @@ struct StockDetailView: View {
         case overview, tPosition
     }
 
-    @Environment(\.colorScheme) private var colorScheme
     let stock: Portfolio.Stock
     let store: PortfolioStore
     var page = Page.overview
@@ -88,13 +87,7 @@ struct StockDetailView: View {
         }
 
         if let position = stock.position, let profit = stock.holdingProfit {
-            Section("持仓") {
-                HoldingSummary(position: position, metrics: stock.metrics, holdingProfit: profit, prominent: true)
-                    .listRowBackground(
-                        Color(uiColor: .secondarySystemGroupedBackground)
-                            .overlay(profit.tint?.opacity(colorScheme == .dark ? 0.10 : 0.06) ?? .clear)
-                    )
-            }
+            HoldingSummary(position: position, metrics: stock.metrics, holdingProfit: profit, isDetail: true)
         }
 
         Section {
@@ -105,8 +98,10 @@ struct StockDetailView: View {
             Section {
                 if !stock.tradeAccounts.isEmpty {
                     Button("记录成交", systemImage: "plus") { recording = true }
+                        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 }
                 tradeHistory
+                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             }
         }
 
@@ -213,19 +208,11 @@ private struct HoldingDetailBackground: View {
 }
 
 struct HoldingSummary: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var figures
-    @State private var expanded = false
+    @Environment(\.colorScheme) private var colorScheme
     let position: Portfolio.Stock.Position
     let metrics: Portfolio.Metrics?
     let holdingProfit: HoldingProfit
-    var prominent = false
-
-    private var todayProfit: HoldingProfit {
-        let cny = metrics?.cnyTodayProfit
-        return HoldingProfit(value: cny ?? metrics?.todayProfit, currency: cny == nil ? position.currency : "CNY",
-                             rate: metrics?.todayProfitPercent)
-    }
+    var isDetail = false
 
     private var quantity: String { position.quantity.formatted() + " 股" }
 
@@ -241,145 +228,92 @@ struct HoldingSummary: View {
     }
 
     var body: some View {
-        Group {
-            if prominent {
-                detailCard
-            } else {
-                summaryGrid
+        if isDetail {
+            Section("持仓") {
+                detailRows
+                    .listRowBackground(
+                        Color(uiColor: .secondarySystemGroupedBackground)
+                            .overlay(holdingProfit.tint?.opacity(colorScheme == .dark ? 0.10 : 0.06) ?? .clear)
+                    )
+            }
+        } else {
+            summaryGrid
+        }
+    }
+
+    private var detailRows: some View {
+        ViewThatFits(in: .horizontal) {
+            figures(valueFont: .title2, font: .callout)
+            figures(valueFont: .body, font: .subheadline)
+            figures(valueFont: .footnote, font: .footnote)
+            ScrollView(.horizontal) {
+                figures(valueFont: .footnote, font: .footnote)
             }
         }
-        .padding(.vertical, prominent ? 8 : 0)
+        .lineLimit(1)
+    }
+
+    private func figures(valueFont: Font, font: Font) -> some View {
+        let value = marketValue.text
+        let rate = percent(holdingProfit.rate)
+        let days = position.holdingDays.map { $0.formatted() + " 天" } ?? "--"
+        return Grid(horizontalSpacing: 2, verticalSpacing: 6) {
+            GridRow(alignment: .firstTextBaseline) {
+                Text(value)
+                    .font(valueFont.weight(.semibold))
+                    .gridColumnAlignment(.leading)
+                    .accessibilityLabel("市值 " + value)
+                Spacer(minLength: 0)
+                Text(holdingProfit.text)
+                    .fontWeight(.bold)
+                    .foregroundStyle(holdingProfit.tint ?? .primary)
+                    .accessibilityLabel("持仓收益 " + holdingProfit.text)
+                Spacer(minLength: 0)
+                Text(rate)
+                    .foregroundStyle(direction(holdingProfit.rate))
+                    .gridColumnAlignment(.trailing)
+                    .accessibilityLabel("持仓收益率 " + rate)
+            }
+            GridRow(alignment: .firstTextBaseline) {
+                Text(cost.text).accessibilityLabel("成本价 " + cost.text)
+                Spacer(minLength: 0)
+                Text(quantity).accessibilityLabel("持仓数量 " + quantity)
+                Spacer(minLength: 0)
+                Text(days).accessibilityLabel("持仓天数 " + days)
+            }
+            .foregroundStyle(.secondary)
+        }
+        .font(font)
+        .accessibilityElement(children: .combine)
     }
 
     private var summaryGrid: some View {
-        let count = metric("数量") { Text(quantity) }
-        let unitCost = metric(metrics?.holdingCost == nil ? "账本成本价" : "成本价") {
-            AnimatedStockNumber(number: cost)
-        }
-        let age = metric("时间") { Text(position.holdingDays.map { $0.formatted() + " 天" } ?? "--") }
-        let value = metric("市值") { AnimatedStockNumber(number: marketValue) }
-        let profit = metric("收益") {
-            AnimatedStockNumber(number: .money(holdingProfit.value, currency: holdingProfit.currency))
-                .foregroundStyle(holdingProfit.tint ?? .primary)
-                .fontWeight(.semibold)
-        }
-        let rate = metric("收益率") {
-            AnimatedStockNumber(number: .rate(holdingProfit.rate))
-                .foregroundStyle(direction(holdingProfit.rate))
-        }
-
-        return ViewThatFits(in: .horizontal) {
-            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
-                GridRow { count; unitCost; age }
-                GridRow { value; profit; rate }
-            }
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
-                GridRow { count; unitCost }
-                GridRow { value; age }
-                GridRow { profit; rate }
-            }
-            VStack(alignment: .leading, spacing: 5) {
-                count
-                unitCost
-                age
-                value
-                profit
-                rate
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var detailCard: some View {
-        Button {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.32)) {
-                expanded.toggle()
-            }
-        } label: {
-            HStack(spacing: 6) {
-                if expanded {
-                    expandedDetails
-                } else {
-                    figuresRow {
-                        costFigure
-                        Spacer(minLength: 0)
-                        profitFigure
-                        Spacer(minLength: 0)
-                        rateFigure
-                    }
-                }
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(expanded ? 90 : 0))
-                    .accessibilityHidden(true)
-            }
-            .font(.callout)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(expanded ? "已展开" : "已折叠")
-        .accessibilityHint(expanded ? "轻点收起持仓" : "轻点展开持仓")
-    }
-
-    private var costFigure: some View {
-        Text(cost.text)
-            .matchedGeometryEffect(id: "cost", in: figures, properties: .position)
-            .accessibilityLabel("成本 " + cost.text)
-    }
-
-    private var profitFigure: some View {
-        Text(holdingProfit.text)
-            .font(expanded ? .title2.bold() : .callout.bold())
-            .foregroundStyle(holdingProfit.tint ?? .primary)
-            .matchedGeometryEffect(id: "profit", in: figures, properties: .position)
-            .accessibilityLabel("持仓收益 " + holdingProfit.text)
-    }
-
-    private var rateFigure: some View {
-        rateText(holdingProfit, label: "持仓收益率")
-            .matchedGeometryEffect(id: "rate", in: figures, properties: .position)
-    }
-
-    private var expandedDetails: some View {
-        let today = todayProfit
-        return VStack(spacing: 12) {
-            figuresRow {
-                Text(quantity).accessibilityLabel("持仓数量 " + quantity)
-                Spacer(minLength: 0)
-                rateFigure
-                Spacer(minLength: 0)
-                HStack(spacing: 3) {
-                    Text("成本")
-                    costFigure
+        VStack(spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                metric("数量") { Text(quantity) }
+                Spacer(minLength: 8)
+                metric(metrics?.holdingCost == nil ? "账本成本价" : "成本价") {
+                    AnimatedStockNumber(number: cost, alignment: .trailing)
                 }
             }
-            profitFigure
-            figuresRow {
-                Text("今日收益")
-                Spacer(minLength: 0)
-                rateText(today, label: "今日收益率")
-                Spacer(minLength: 0)
-                Text(today.text).foregroundStyle(today.tint ?? .primary)
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                metric("市值") { AnimatedStockNumber(number: marketValue) }
+                Spacer(minLength: 8)
+                metric("时间") { Text(position.holdingDays.map { $0.formatted() + " 天" } ?? "--") }
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                metric("收益") {
+                    AnimatedStockNumber(number: .money(holdingProfit.value, currency: holdingProfit.currency))
+                        .foregroundStyle(holdingProfit.tint ?? .primary)
+                        .fontWeight(.semibold)
+                }
+                Spacer(minLength: 8)
+                metric("收益率") {
+                    AnimatedStockNumber(number: .rate(holdingProfit.rate), alignment: .trailing)
+                        .foregroundStyle(direction(holdingProfit.rate))
+                }
             }
         }
-    }
-
-    private func figuresRow(@ViewBuilder content: () -> some View) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 8, content: content)
-            VStack(alignment: .leading, spacing: 2, content: content)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func rateText(_ profit: HoldingProfit, label: String) -> some View {
-        let text = percent(profit.rate)
-        return Text(text)
-            .foregroundStyle(direction(profit.rate))
-            .accessibilityLabel(label + " " + text)
     }
 
     private func metric(_ label: String, @ViewBuilder value: () -> some View) -> some View {
@@ -401,37 +335,52 @@ private struct QuoteSummary: View {
     let quote: MarketQuote?
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                price
-                move
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            VStack(alignment: .leading, spacing: 3) {
-                price
-                move
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var price: some View {
-        let value = quotePrice(quote?.latest, currency: quote?.currency)
-        return Text(value)
-            .font(.title2.weight(.semibold))
-            .accessibilityLabel("现价 " + value)
-    }
-
-    private var move: some View {
+        let price = quotePrice(quote?.latest, currency: quote?.currency)
         let change = quote?.priceChange
-        let value = quotePrice(change, currency: quote?.currency)
-        let difference = (change ?? 0) > 0 ? "+" + value : value
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(difference).accessibilityLabel("涨跌额 " + difference)
-            Text(percent(quote?.changePercent)).accessibilityLabel("涨跌幅 " + percent(quote?.changePercent))
+        let difference = ((change ?? 0) > 0 ? "+" : "") + quotePrice(change, currency: quote?.currency)
+        let rate = percent(quote?.changePercent)
+        let tint = direction(quote?.changePercent ?? change)
+        StockSummaryRow(
+            price: Text(price).accessibilityLabel(Text("现价 " + price)),
+            amount: Text(difference).foregroundStyle(tint).accessibilityLabel(Text("涨跌额 " + difference)),
+            rate: Text(rate).foregroundStyle(tint).accessibilityLabel(Text("涨跌幅 " + rate))
+        )
+    }
+}
+
+private struct StockSummaryRow: View {
+    let price: Text
+    let amount: Text
+    let rate: Text
+
+    var body: some View {
+        let main = price.font(.title2.weight(.semibold))
+        let middle = amount.font(.callout.bold())
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                main
+                Spacer(minLength: 0)
+                middle
+                Spacer(minLength: 0)
+                rate
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                main
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    middle
+                    Spacer(minLength: 0)
+                    rate
+                }
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                main
+                middle
+                rate
+            }
         }
         .font(.callout)
-        .foregroundStyle(direction(quote?.changePercent ?? change))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
