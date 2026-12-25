@@ -28,6 +28,7 @@ import type {
 import { atomicWriteJsonSync } from './file-storage'
 import { createAppIcon } from './tray-icons'
 import { MacMenuBar } from './mac-menu-bar'
+import { TrayGistDialog, type prepareTrayGistSync } from './tray-gist'
 
 const TASKBAR_TOOLTIP_WIDTH = 550
 const TASKBAR_TOOLTIP_DEFAULT_HEIGHT = 260
@@ -53,6 +54,8 @@ interface WindowManagerDependencies {
   setMenuBarQuoteId: (quoteId: string) => void
   isQuitting: () => boolean
   refreshQuotes: () => Promise<unknown>
+  isBackupBusy: () => boolean
+  prepareTrayGistSync: (request: GistSyncRequest) => ReturnType<typeof prepareTrayGistSync>
   setAutoRefreshQuotes: (scope: AutoRefreshQuoteScope) => void
   quit: () => void
 }
@@ -84,8 +87,8 @@ export class WindowManager {
   private mainWindowHasBeenShown = false
   private mainWindowSelectionReady = false
   private pendingStockSelection: StockSelectionRequest | null = null
-  private mainWindowRendered = false
-  private pendingGistSync: GistSyncRequest | null = null
+  private trayGistDialog: TrayGistDialog | null = null
+  private busyGistProviders: GistSyncProvider[] = []
 
   private readonly handleDisplayMetricsChanged = (): void => {
     this.syncTaskbarWindow()
@@ -111,10 +114,10 @@ export class WindowManager {
     this.taskbarMode = windowState.taskbarMode
   }
 
-  create(): void {
+  create(startInBackground = false): void {
     this.syncNativeThemeSource()
     this.syncMacActivationPolicy()
-    if (!this.taskbarMode) this.createMainWindow()
+    if (!this.taskbarMode && !startInBackground) this.createMainWindow()
     if (process.platform === 'darwin') {
       this.macMenuBar = new MacMenuBar(this.dependencies)
       this.updateTrayMenu()
@@ -274,21 +277,40 @@ export class WindowManager {
     this.pendingStockSelection = null
   }
 
-  private requestGistSync(request: GistSyncRequest): void {
-    this.showMainWindow()
-    if (this.pendingGistSync) {
-      this.showGistSyncNotification(request.provider, '同步未开始', '请先完成当前操作，再重试。')
-      return
-    }
-    this.pendingGistSync = request
-    this.sendPendingGistSync()
+  isTrayGistBusy(): boolean {
+    return this.trayGistDialog !== null
   }
 
-  private sendPendingGistSync(): void {
-    const window = this.getMainWindow()
-    if (!window || !this.mainWindowRendered || !this.pendingGistSync) return
-    window.webContents.send('gist-sync:request', this.pendingGistSync)
-    this.pendingGistSync = null
+  private async requestGistSync(request: GistSyncRequest): Promise<void> {
+    const { provider, action } = request
+    if (this.trayGistDialog?.focus()) return
+    if (
+      this.trayGistDialog ||
+      this.dependencies.isBackupBusy() ||
+      this.busyGistProviders.includes(provider)
+    ) {
+      this.showGistSyncNotification(provider, '同步未开始', '请先完成当前操作，再重试。')
+      return
+    }
+    this.macMenuBar?.hidePanel()
+    this.setTrayHovered(false)
+    try {
+      this.trayGistDialog = new TrayGistDialog()
+      await this.trayGistDialog.run(() => this.dependencies.prepareTrayGistSync(request))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : ''
+      this.showGistSyncNotification(
+        provider,
+        action === 'upload' ? '上传失败' : '下载恢复失败',
+        message.startsWith('请') || message.startsWith('当前') || message.includes('远程版本已')
+          ? message
+          : '请检查网络、平台授权和同步密码后重试。'
+      )
+    } finally {
+      this.trayGistDialog = null
+      if (!this.disposed)
+        this.getMainWindow()?.webContents.send('gist-sync:tray-finished', provider)
+    }
   }
 
   showGistSyncNotification(provider: GistSyncProvider, title: string, body: string): void {
@@ -425,6 +447,7 @@ export class WindowManager {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
+    this.trayGistDialog?.dispose()
     this.macMenuBar?.dispose()
     this.macMenuBar = null
     screen.removeListener('display-metrics-changed', this.handleDisplayMetricsChanged)
@@ -893,8 +916,8 @@ export class WindowManager {
       this.mainWindowSelectionReady = true
       this.sendPendingStockSelection()
     })
-    window.webContents.on('did-start-navigation', (_, _url, inPlace, isMainFrame) => {
-      if (isMainFrame && !inPlace) this.mainWindowRendered = false
+    window.webContents.ipc.on('gist-sync:busy', (_, providers: GistSyncProvider[]) => {
+      this.busyGistProviders = providers
     })
     window.webContents.ipc.on('gist-sync:problem', (_, request: GistSyncRequest, problem) => {
       const action = request.action === 'upload' ? '上传' : '下载恢复'
@@ -912,10 +935,8 @@ export class WindowManager {
         )
       }
     })
-    window.webContents.ipc.on('app:renderer-ready', () => {
+    window.webContents.ipc.once('app:renderer-ready', () => {
       window.webContents.setBackgroundThrottling(true)
-      this.mainWindowRendered = true
-      this.sendPendingGistSync()
     })
     window.on('close', (event) => {
       if (!this.dependencies.isQuitting() && this.dependencies.getState().settings.minimizeToTray) {
@@ -929,8 +950,7 @@ export class WindowManager {
         this.mainWindowReady = false
         this.mainWindowSelectionReady = false
         this.pendingStockSelection = null
-        this.mainWindowRendered = false
-        this.pendingGistSync = null
+        this.busyGistProviders = []
       }
       if (
         process.platform === 'darwin' &&

@@ -68,7 +68,8 @@ import { GlobalFundamentalService } from './global-fundamental-service'
 import { prepareGitHubGistBackup, type PreparedGitHubGistBackup } from './github-gist-crypto'
 import { GistSyncService } from './gist-sync-service'
 import { HistoricalKlineCache } from './historical-kline-cache'
-import { registerIpcHandlers } from './ipc-handlers'
+import { registerIpcHandlers, type IpcHandlerDependencies } from './ipc-handlers'
+import { prepareTrayGistSync } from './tray-gist'
 import { KlineHub } from './kline-hub'
 import { MarketRequestLogger } from './market-request-logger'
 import { OrderBookHub } from './order-book-hub'
@@ -674,6 +675,15 @@ function quitApp(): void {
   app.quit()
 }
 
+const TRAY_RESTORE_FLAG = '--jianzhang-tray-restore'
+
+function restartApp(afterTrayRestore = false): void {
+  const args = process.argv.slice(1).filter((arg) => arg !== TRAY_RESTORE_FLAG)
+  if (afterTrayRestore) args.push(TRAY_RESTORE_FLAG)
+  app.relaunch({ args })
+  quitApp()
+}
+
 const hasSingleInstanceLock = app.requestSingleInstanceLock()
 
 if (!hasSingleInstanceLock) {
@@ -913,8 +923,9 @@ if (!hasSingleInstanceLock) {
         await marketInsightRuntime?.clearCache(quoteId)
       }
     })
-    disposeIpcHandlers = registerIpcHandlers({
+    const ipcDependencies: IpcHandlerDependencies = {
       waitForStartupRender: () => startupRendered,
+      isTrayGistBusy: () => windowManager?.isTrayGistBusy() ?? false,
       getState: () => state,
       setState: (nextState) => {
         state = nextState
@@ -1053,10 +1064,7 @@ if (!hasSingleInstanceLock) {
       clearCaches: async (categoryIds) => {
         if (categoryIds.includes('data-snapshots')) dailyMarketScanService!.clearForCache()
         const result = await cacheMaintenanceService!.clear(categoryIds)
-        setTimeout(() => {
-          app.relaunch()
-          quitApp()
-        }, 300)
+        setTimeout(restartApp, 300)
         return result
       },
       clearStockCaches: (quoteId, categoryIds) =>
@@ -1138,15 +1146,17 @@ if (!hasSingleInstanceLock) {
       showMainWindow: (quoteId) => windowManager?.showMainWindow(quoteId, 'sticky-top'),
       closeMenuBarPanel: () => windowManager?.closeMenuBarPanel(),
       resizeMenuBarPanel: (height) => windowManager?.resizeMenuBarPanel(height),
-      restart: () => {
-        app.relaunch()
-        quitApp()
-      },
+      restart: restartApp,
       quit: quitApp
-    })
+    }
+    const ipc = registerIpcHandlers(ipcDependencies)
+    disposeIpcHandlers = ipc.dispose
 
     windowManager = new WindowManager(
       {
+        isBackupBusy: ipc.isBackupBusy,
+        prepareTrayGistSync: (request) =>
+          prepareTrayGistSync(request, ipcDependencies, () => restartApp(true)),
         getState: () => state,
         getQuotes: getLatestQuotes,
         setMenuBarQuoteId: (quoteId) => {
@@ -1165,7 +1175,7 @@ if (!hasSingleInstanceLock) {
       },
       app.getPath('userData')
     )
-    windowManager.create()
+    windowManager.create(process.argv.includes(TRAY_RESTORE_FLAG))
     await windowManager.waitForInitialRender()
     if (isQuitting) return
     finishStartupRender()
@@ -1198,9 +1208,10 @@ if (!hasSingleInstanceLock) {
 app.on('before-quit', cleanupBeforeQuit)
 
 app.on('activate', () => {
-  windowManager?.showMainWindow()
+  if (!windowManager?.isTrayGistBusy()) windowManager?.showMainWindow()
 })
 
 app.on('window-all-closed', () => {
+  if (windowManager?.isTrayGistBusy()) return
   if (!state.settings.minimizeToTray && !windowManager?.isTaskbarMode()) app.quit()
 })

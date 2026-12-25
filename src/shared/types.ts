@@ -3214,7 +3214,8 @@ export interface StockDesktopApi {
   ) => Promise<GistSyncUploadResult>
   downloadUserDataFromGist: (provider: GistSyncProvider) => Promise<ConfigImportResult>
   applyGistRestore: (importId: string, source: GistSyncBackupSource) => Promise<void>
-  onGistSyncRequest: (callback: (request: GistSyncRequest) => void) => () => void
+  setBusyGistProviders: (providers: GistSyncProvider[]) => void
+  onTrayGistFinished: (callback: (provider: GistSyncProvider) => void) => () => void
   notifyGistSyncProblem: (request: GistSyncRequest, problem: 'busy' | 'failed') => void
   hideWindow: () => Promise<void>
   quitApp: () => Promise<void>

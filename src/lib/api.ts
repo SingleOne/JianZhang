@@ -1190,7 +1190,8 @@ const demoApi: StockDesktopApi = {
   async applyGistRestore() {
     throw new Error('Gist 同步仅在桌面版中可用')
   },
-  onGistSyncRequest: noSubscribe,
+  setBusyGistProviders() {},
+  onTrayGistFinished: noSubscribe,
   notifyGistSyncProblem() {},
   async hideWindow() {},
   async quitApp() {},

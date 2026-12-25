@@ -87,8 +87,9 @@ import type {
   UserDataBackupSummary
 } from '../../src/shared/types'
 
-interface IpcHandlerDependencies {
+export interface IpcHandlerDependencies {
   waitForStartupRender: () => Promise<void>
+  isTrayGistBusy: () => boolean
   getState: () => AppState
   setState: (state: AppState) => void
   normalizeState: (state: AppState, previous?: AppState) => AppState
@@ -345,7 +346,7 @@ function configTimestamp(): string {
   return `${date}-${time}`
 }
 
-export function registerIpcHandlers(dependencies: IpcHandlerDependencies): () => void {
+export function registerIpcHandlers(dependencies: IpcHandlerDependencies) {
   // Local bootstrap and window controls must remain available while renderers prepare the UI.
   const startupChannels = new Set([
     'app:bootstrap',
@@ -360,10 +361,39 @@ export function registerIpcHandlers(dependencies: IpcHandlerDependencies): () =>
     'taskbar:tooltip:set',
     'taskbar:tooltip:resize'
   ])
+  // The settings window also reports its busy state while waiting for confirmation.
+  // Cover the IPC call itself before React has published that state.
+  const backupChannels = new Set([
+    'config:import',
+    'config:import:apply',
+    'config:export',
+    'gist-sync:upload',
+    'gist-sync:download',
+    'gist-sync:restore-apply'
+  ])
+  let activeBackups = 0
+  let restartPending = false
+  const scheduleRestoreRestart = () => {
+    restartPending = true
+    setTimeout(dependencies.restart, 300)
+  }
   const handle = (channel: string, listener: Parameters<typeof ipcMain.handle>[1]): void => {
     ipcMain.handle(channel, async (event, ...args) => {
       if (!startupChannels.has(channel)) await dependencies.waitForStartupRender()
-      return listener(event, ...args)
+      const backup = backupChannels.has(channel)
+      if (
+        (backup || (channel.startsWith('gist-sync:') && !channel.endsWith(':get'))) &&
+        dependencies.isTrayGistBusy()
+      ) {
+        throw new Error('请先完成托盘中的 Gist 同步操作')
+      }
+      if (!backup) return listener(event, ...args)
+      activeBackups += 1
+      try {
+        return await listener(event, ...args)
+      } finally {
+        activeBackups -= 1
+      }
     })
   }
   handle('app:show', (_event, quoteId?: string) => {
@@ -667,7 +697,7 @@ export function registerIpcHandlers(dependencies: IpcHandlerDependencies): () =>
   })
   handle('config:import:apply', (_event, importId: string) => {
     dependencies.applyUserDataBackup(importId)
-    setTimeout(dependencies.restart, 300)
+    scheduleRestoreRestart()
   })
   handle('gist-sync:settings:get', (_event, provider: GistSyncProvider) =>
     dependencies.getGistSyncSettings(provider)
@@ -710,13 +740,16 @@ export function registerIpcHandlers(dependencies: IpcHandlerDependencies): () =>
     'gist-sync:restore-apply',
     async (_event, importId: string, source: GistSyncBackupSource) => {
       await dependencies.applyGistRestore(importId, source)
-      setTimeout(dependencies.restart, 300)
+      scheduleRestoreRestart()
     }
   )
   handle('app:hide', () => dependencies.hideMainWindow())
   handle('app:quit', () => dependencies.quit())
 
-  return () => {
-    for (const channel of CHANNELS) ipcMain.removeHandler(channel)
+  return {
+    isBackupBusy: () => restartPending || activeBackups > 0,
+    dispose() {
+      for (const channel of CHANNELS) ipcMain.removeHandler(channel)
+    }
   }
 }

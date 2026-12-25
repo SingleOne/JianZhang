@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useConfirmDialog } from '../components/ConfirmDialog'
 import { stockApi } from '../lib/api'
+import { prepareGistUpload } from '../shared/gist-confirmation'
 import {
   GIST_SYNC_LABELS,
   GIST_SYNC_PROVIDERS,
@@ -103,7 +104,21 @@ export function useGistSync({
     }
   }
 
-  const controls = {
+  useEffect(() => {
+    stockApi.setBusyGistProviders(
+      GIST_SYNC_PROVIDERS.filter(
+        (provider) => configBusy || backupAction || connectionActions[provider] || loading[provider]
+      )
+    )
+  }, [backupAction, configBusy, connectionActions, loading])
+
+  useEffect(() => {
+    return stockApi.onTrayGistFinished((provider) => {
+      void stockApi.getGistSyncSettings(provider).catch(() => undefined)
+    })
+  }, [])
+
+  return {
     backupAction,
     connectionActions,
     loading,
@@ -157,31 +172,15 @@ export function useGistSync({
       }),
     upload: (provider: GistSyncProvider) =>
       run(provider, 'upload', async () => {
-        const platform = GIST_SYNC_LABELS[provider]
         const latest = await stockApi.refreshSyncGist(provider)
-        if (!latest.syncPasswordReady) throw new Error(`请先设置并保存 ${platform} Gist 同步密码`)
-        const remoteVersion = provider === 'github' ? latest.remoteFileHash : latest.remoteVersion
-        const localUpdatedAt = Date.parse(latest.localDataUpdatedAt ?? '')
-        const remoteUpdatedAt = Date.parse(latest.remoteDataUpdatedAt ?? '')
-        const versionWarning = latest.requiresRemoteRestore
-          ? Number.isFinite(localUpdatedAt) &&
-            Number.isFinite(remoteUpdatedAt) &&
-            localUpdatedAt < remoteUpdatedAt
-            ? '本机数据更新时间早于远程备份，远程可能包含其他设备的新数据。'
-            : '远程备份版本与本机上次同步记录不一致。'
-          : ''
+        const { confirmation, remoteVersion } = prepareGistUpload(provider, latest)
         setBackupAction('confirm')
         await confirm({
-          title: `上传用户数据到 ${platform} Gist`,
-          message: latest.gistId
-            ? `${versionWarning}将加密全部用户数据（含 AI API Key），并覆盖此平台的同步 Gist。`
-            : '将加密全部用户数据（含 AI API Key），并创建一个非公开 Gist。',
-          confirmLabel: latest.requiresRemoteRestore ? '仍然上传并覆盖' : '确认上传',
-          loadingLabel: '上传中…',
+          ...confirmation,
           onBusy: () => stockApi.notifyGistSyncProblem({ provider, action: 'upload' }, 'busy'),
           onConfirm: async () => {
             setBackupAction('upload')
-            await stockApi.uploadUserDataToGist(provider, remoteVersion ?? null)
+            await stockApi.uploadUserDataToGist(provider, remoteVersion)
           }
         })
       }),
@@ -191,16 +190,4 @@ export function useGistSync({
         await restoreBackup(result, 'default')
       })
   }
-
-  const currentControls = useRef(controls)
-  useLayoutEffect(() => {
-    currentControls.current = controls
-  })
-  useEffect(() => {
-    return stockApi.onGistSyncRequest(({ provider, action }) => {
-      void currentControls.current[action](provider)
-    })
-  }, [])
-
-  return controls
 }

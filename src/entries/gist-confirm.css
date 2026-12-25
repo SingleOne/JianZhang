@@ -1,0 +1,39 @@
+html.gist-confirm-mode body {
+  min-width: 0;
+}
+
+.gist-confirm-mode .confirm-dialog-backdrop {
+  display: block;
+  padding: 0;
+}
+
+.gist-confirm-mode .confirm-dialog {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  animation: none;
+}
+
+.gist-confirm-mode .confirm-dialog > header {
+  flex: 1;
+  -webkit-app-region: drag;
+}
+
+.gist-confirm-mode .confirm-dialog p,
+.gist-confirm-mode button {
+  -webkit-app-region: no-drag;
+}
+
+.gist-preparing {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 16px;
+  color: var(--text);
+  background: var(--surface);
+  font-size: 14px;
+  -webkit-app-region: drag;
+}

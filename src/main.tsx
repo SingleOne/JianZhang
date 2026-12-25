@@ -13,7 +13,11 @@ document.documentElement.classList.toggle('tray-mode', trayMode)
 document.documentElement.classList.toggle('menu-bar-mode', menuBarMode)
 document.documentElement.classList.toggle('macos-popover', menuBarMode)
 
-if (taskbarMode) {
+if (windowMode === 'gist-confirm') {
+  void import('./entries/gist-confirm').then(({ renderGistConfirmation }) =>
+    renderGistConfirmation()
+  )
+} else if (taskbarMode) {
   void import('./entries/taskbar-ticker').then(({ renderTaskbarTicker }) => renderTaskbarTicker())
 } else if (taskbarTooltipMode) {
   void import('./entries/taskbar-tooltip').then(({ renderTaskbarTooltip }) =>

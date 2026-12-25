@@ -1,5 +1,11 @@
 import { EventEmitter } from 'node:events'
-import { app, Menu, type BrowserWindowConstructorOptions, type Rectangle } from 'electron'
+import {
+  app,
+  Menu,
+  type BrowserWindowConstructorOptions,
+  type MenuItemConstructorOptions,
+  type Rectangle
+} from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_APP_SETTINGS, type AppState } from '../../src/shared/types'
 import { atomicWriteJsonSync } from './file-storage'
@@ -14,7 +20,7 @@ const { windows, trays, windowState } = vi.hoisted(() => ({
 class MockWindow extends EventEmitter {
   readonly webContents = Object.assign(new EventEmitter(), {
     send: vi.fn(),
-    ipc: new EventEmitter(),
+    ipc: Object.assign(new EventEmitter(), { handle: vi.fn() }),
     getZoomFactor: vi.fn(() => 1)
   })
   private visible = false
@@ -127,6 +133,11 @@ vi.mock('./tray-icons', () => ({ createAppIcon: vi.fn(), createMenuBarIcon: vi.f
 
 const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')!
 let manager: WindowManager
+const executeSync = vi.fn(async () => {})
+const prepareSync = vi.fn(async () => ({
+  confirmation: { title: '确认', message: '备份', confirmLabel: '继续', loadingLabel: '处理中' },
+  execute: executeSync
+}))
 
 function createManager() {
   return new WindowManager(
@@ -139,6 +150,8 @@ function createManager() {
         }) as AppState,
       getQuotes: () => [],
       setMenuBarQuoteId: vi.fn(),
+      prepareTrayGistSync: prepareSync,
+      isBackupBusy: () => false,
       isQuitting: () => false,
       refreshQuotes: vi.fn(),
       setAutoRefreshQuotes: vi.fn(),
@@ -151,6 +164,8 @@ function createManager() {
 beforeEach(() => {
   Object.defineProperty(process, 'platform', { value: 'darwin' })
   vi.useFakeTimers()
+  prepareSync.mockClear()
+  executeSync.mockClear()
   windows.length = 0
   trays.length = 0
   windowState.visible = false
@@ -180,6 +195,47 @@ function toggleMenuBarMode() {
 }
 
 const anchor = { quoteId: '1.600000', left: 0, top: 40, width: 560, height: 52 }
+
+describe('tray Gist confirmation', () => {
+  it.each([
+    ['GitHub', '上传备份', 'upload'],
+    ['Gitee', '下载并恢复备份', 'restore']
+  ])('keeps the main window closed for %s %s', async (platform, label, action) => {
+    manager.create()
+    const template = vi.mocked(Menu.buildFromTemplate).mock.lastCall![0]
+    const submenu = template.find((item) => item.label === `${platform} Gist`)!
+      .submenu as MenuItemConstructorOptions[]
+    const click = submenu.find((item) => item.label === label)!.click as () => Promise<void>
+    const running = click()
+    const dialog = windows[0]
+    expect(dialog.options.parent).toBeUndefined()
+    expect(dialog.options.frame).toBe(false)
+    expect(manager.getMainWindow()).toBeNull()
+    expect(manager.isTaskbarMode()).toBe(true)
+    expect(prepareSync).toHaveBeenCalledWith({ provider: platform.toLowerCase(), action })
+    await click()
+    expect(windows).toHaveLength(1)
+    expect(dialog.focus).toHaveBeenCalled()
+    const getConfirmation = dialog.webContents.ipc.handle.mock.calls[0][1]
+    await getConfirmation()
+    expect(executeSync).not.toHaveBeenCalled()
+    dialog.webContents.ipc.emit('gist-dialog:respond', {}, action === 'upload')
+    await running
+    expect(executeSync).toHaveBeenCalledTimes(action === 'upload' ? 1 : 0)
+    expect(dialog.isDestroyed()).toBe(true)
+    expect(manager.getMainWindow()).toBeNull()
+    expect(manager.isTrayGistBusy()).toBe(false)
+  })
+
+  it('starts in the background after restoring even if the main window was visible', () => {
+    windowState.visible = true
+    windowState.taskbarMode = false
+    manager = createManager()
+    manager.create(true)
+    expect(manager.getMainWindow()).toBeNull()
+    expect(manager.isTaskbarMode()).toBe(false)
+  })
+})
 
 describe('macOS application visibility', () => {
   it.each([true, false])(

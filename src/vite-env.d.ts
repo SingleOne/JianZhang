@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { StockDesktopBridge } from './shared/state-changes'
+import type { GistDialogBridge } from './shared/gist-confirmation'
 
 declare global {
   const __JIANZHANG_MARKET_INSIGHT_ENABLED__: boolean
@@ -10,6 +11,7 @@ declare global {
   const __JIANZHANG_GITHUB_OAUTH_CLIENT_ID__: string
 
   interface Window {
+    gistDialog?: GistDialogBridge
     stockApi?: StockDesktopBridge
   }
 }

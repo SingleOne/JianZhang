@@ -32,12 +32,12 @@ type ConfirmDialogFunction = (options: ConfirmDialogOptions) => Promise<boolean>
 
 const ConfirmDialogContext = createContext<ConfirmDialogFunction | null>(null)
 
-function ActiveConfirmDialog({
+export function ActiveConfirmDialog({
   request,
   loading,
   onFinish
 }: {
-  request: ConfirmDialogRequest
+  request: ConfirmDialogOptions
   loading: boolean
   onFinish: (confirmed: boolean) => void
 }) {

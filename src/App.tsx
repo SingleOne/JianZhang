@@ -43,6 +43,7 @@ import {
 } from './components/MarketSummary'
 import { useConfirmDialog } from './components/ConfirmDialog'
 import { useGistSync } from './hooks/useGistSync'
+import { backupRestoreMessage } from './shared/gist-confirmation'
 import { SearchBar } from './components/SearchBar'
 import { StartupOverlay } from './components/StartupOverlay'
 import { useInitialRenderReady } from './hooks/useInitialRenderReady'
@@ -1147,12 +1148,6 @@ export default function App() {
       tone: 'default' | 'warning' | 'danger' = 'danger'
     ): Promise<boolean> => {
       if (result.canceled || !result.state) return false
-      const backupSummary = result.backupSummary
-      const apiKeyMessage = backupSummary
-        ? backupSummary.apiKeyCount > 0
-          ? `同时会恢复 ${backupSummary.apiKeyCount} 个 AI API Key。`
-          : '备份中没有 AI API Key，当前已配置的 API Key 将被清除。'
-        : ''
       const { importId, gistSource } = result
       const sourceLabel = gistSource ? `${GIST_SYNC_LABELS[gistSource.provider]} Gist` : ''
       const confirmed = await confirm({
@@ -1162,7 +1157,7 @@ export default function App() {
             ? '导入用户数据并重启'
             : '导入并覆盖当前配置',
         message: importId
-          ? `导入后将用备份中的 ${result.state.watchlist.length} 只股票、全部设置及 ${backupSummary?.fileCount ?? 0} 个持久化数据文件覆盖当前用户数据。${apiKeyMessage}应用将自动重启。`
+          ? backupRestoreMessage(result.state.watchlist.length, result.backupSummary)
           : `导入后将用文件中的 ${result.state.watchlist.length} 只股票和全部设置覆盖当前配置。`,
         confirmLabel: gistSource ? '恢复并重启' : importId ? '导入并重启' : '继续导入',
         loadingLabel: gistSource ? '恢复中…' : '导入中…',

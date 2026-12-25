@@ -8,7 +8,7 @@ import type {
   DailyMarketScanState,
   DividendFinancingUpdateProgress,
   FundamentalUpdateProgress,
-  GistSyncRequest,
+  GistSyncProvider,
   OptionalModulesState,
   StockQuote,
   StockSelectionRequest,
@@ -16,6 +16,7 @@ import type {
   TaskbarTooltipAnchor
 } from '../../src/shared/types'
 import type { AppStateUpdate, StockDesktopBridge } from '../../src/shared/state-changes'
+import type { GistDialogBridge } from '../../src/shared/gist-confirmation'
 import { installMarketInsightPreload } from '../../src/modules/market-insight/preload/register'
 import { installAiPreload } from '../../src/modules/ai/preload/register'
 import { installAiTAdvicePreload } from '../../src/modules/ai-t-advice/preload/register'
@@ -139,7 +140,9 @@ const api: StockDesktopBridge = {
   downloadUserDataFromGist: (provider) => ipcRenderer.invoke('gist-sync:download', provider),
   applyGistRestore: (importId, source) =>
     ipcRenderer.invoke('gist-sync:restore-apply', importId, source),
-  onGistSyncRequest: (callback) => subscribe<GistSyncRequest>('gist-sync:request', callback),
+  setBusyGistProviders: (providers) => ipcRenderer.send('gist-sync:busy', providers),
+  onTrayGistFinished: (callback) =>
+    subscribe<GistSyncProvider>('gist-sync:tray-finished', callback),
   notifyGistSyncProblem: (request, problem) =>
     ipcRenderer.send('gist-sync:problem', request, problem),
   hideWindow: () => ipcRenderer.invoke('app:hide'),
@@ -171,16 +174,23 @@ const api: StockDesktopBridge = {
     subscribe<DailyMarketScanState>('daily-market-scan:progress', callback)
 }
 
-contextBridge.exposeInMainWorld('stockApi', api)
+if (new URLSearchParams(window.location.search).get('mode') === 'gist-confirm') {
+  contextBridge.exposeInMainWorld('gistDialog', {
+    getConfirmation: () => ipcRenderer.invoke('gist-dialog:confirmation'),
+    respond: (confirmed) => ipcRenderer.send('gist-dialog:respond', confirmed)
+  } satisfies GistDialogBridge)
+} else {
+  contextBridge.exposeInMainWorld('stockApi', api)
 
-if (__JIANZHANG_MARKET_INSIGHT_ENABLED__) {
-  installMarketInsightPreload()
-}
+  if (__JIANZHANG_MARKET_INSIGHT_ENABLED__) {
+    installMarketInsightPreload()
+  }
 
-if (__JIANZHANG_AI_MODULE_ENABLED__) {
-  installAiPreload()
+  if (__JIANZHANG_AI_MODULE_ENABLED__) {
+    installAiPreload()
 
-  if (__JIANZHANG_AI_T_ADVICE_MODULE_ENABLED__) {
-    installAiTAdvicePreload()
+    if (__JIANZHANG_AI_T_ADVICE_MODULE_ENABLED__) {
+      installAiTAdvicePreload()
+    }
   }
 }
