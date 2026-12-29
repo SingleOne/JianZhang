@@ -1733,15 +1733,6 @@ button.value-screening-badge:focus-visible {
   border-color: rgba(24, 146, 102, 0.35);
 }
 
-.row-action-button.is-alert-triggered.is-alert-both {
-  animation: stock-alert-button-both 900ms ease-in-out infinite;
-}
-
-.row-action-button.is-alert-triggered svg {
-  transform-origin: 50% 16%;
-  animation: stock-alert-bell-shake 720ms ease-in-out infinite;
-}
-
 .row-action-button.is-t-profit-up {
   color: var(--red);
   background: var(--red-soft);

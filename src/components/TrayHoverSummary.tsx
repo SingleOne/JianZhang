@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { getInitialBootstrap, stockApi } from '../lib/api'
+import { dataCenter, getInitialBootstrap, stockApi } from '../lib/api'
 import {
   formatCost,
   formatMoney,
@@ -36,6 +36,7 @@ export function TrayHoverSummary({ interactive = false }: { interactive?: boolea
   const [refreshing, setRefreshing] = useState(false)
   const [loading, setLoading] = useState(true)
   const [expandedQuoteId, setExpandedQuoteId] = useState<string | null>(null)
+  const [panelVisible, setPanelVisible] = useState(false)
   const [, setStatusTick] = useState(0)
   const panelRef = useRef<HTMLElement>(null)
   const disclosureAnimator = useRef<ReturnType<typeof createMenuBarDisclosureAnimator> | null>(null)
@@ -88,16 +89,18 @@ export function TrayHoverSummary({ interactive = false }: { interactive?: boolea
 
   useEffect(() => {
     if (!interactive) return
-    const resetExpandedStock = () => {
+    const syncVisibility = () => {
+      setPanelVisible(!document.hidden)
       if (document.hidden) {
         disclosureAnimator.current?.cancel()
         setExpandedQuoteId(null)
       }
     }
-    document.addEventListener('visibilitychange', resetExpandedStock)
+    syncVisibility()
+    document.addEventListener('visibilitychange', syncVisibility)
     const timer = window.setInterval(() => setStatusTick((tick) => tick + 1), 30_000)
     return () => {
-      document.removeEventListener('visibilitychange', resetExpandedStock)
+      document.removeEventListener('visibilitychange', syncVisibility)
       window.clearInterval(timer)
     }
   }, [interactive])
@@ -123,6 +126,12 @@ export function TrayHoverSummary({ interactive = false }: { interactive?: boolea
     try {
       await stockApi.getBootstrap()
       await stockApi.refreshQuotes()
+      const charts = await Promise.allSettled(
+        selectedStocks.map(({ stock }) =>
+          dataCenter.details.kline(stock.quoteId, 'intraday').request(true)
+        )
+      )
+      if (charts.some((result) => result.status === 'rejected')) setError('分时图未全部刷新成功')
     } catch {
       setError('刷新失败，当前显示上次行情')
     } finally {
@@ -178,6 +187,7 @@ export function TrayHoverSummary({ interactive = false }: { interactive?: boolea
                 key={stock.quoteId}
                 summary={summary}
                 status={getMenuBarQuoteStatus(state, quote)}
+                panelVisible={panelVisible}
                 expanded={expandedQuoteId === stock.quoteId}
                 onToggle={() => toggleStock(stock.quoteId)}
               >

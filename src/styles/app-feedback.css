@@ -265,42 +265,6 @@
   }
 }
 
-@keyframes stock-alert-button-both {
-  0%,
-  100% {
-    color: var(--red);
-    background: var(--red-soft);
-    border-color: rgba(220, 55, 66, 0.35);
-  }
-  50% {
-    color: var(--green);
-    background: var(--green-soft);
-    border-color: rgba(24, 146, 102, 0.35);
-  }
-}
-
-@keyframes stock-alert-bell-shake {
-  0%,
-  100% {
-    transform: rotate(0deg);
-  }
-  16% {
-    transform: rotate(-18deg);
-  }
-  32% {
-    transform: rotate(15deg);
-  }
-  48% {
-    transform: rotate(-12deg);
-  }
-  64% {
-    transform: rotate(8deg);
-  }
-  80% {
-    transform: rotate(-4deg);
-  }
-}
-
 @keyframes stock-details-open {
   from {
     grid-template-rows: 0fr;

@@ -1,5 +1,5 @@
 import { stockTOverview } from '../lib/stock-accounts'
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getInitialBootstrap, stockApi } from '../lib/api'
 import {
   formatCost,
@@ -48,6 +48,8 @@ import type { KlineBar, OrderBookLevel, StockOrderBook, TaskbarLayout } from '..
 import { AppThemeController } from './AppThemeController'
 import { AppButton } from './AppButton'
 import { AnimatedNumber } from './AnimatedNumber'
+import { MenuBarAlertBell } from './MenuBarAlertBell'
+import { SparklineFill } from './SparklineFill'
 
 const SPARKLINE_WIDTH = 76
 const SPARKLINE_HEIGHT = 26
@@ -289,7 +291,6 @@ export function MiniPriceSparkline({
   intervalMinutes?: 1 | 5
   expanded?: boolean
 }) {
-  const fillId = useId()
   const width = expanded ? EXPANDED_SPARKLINE_WIDTH : SPARKLINE_WIDTH
   const height = expanded ? 88 : SPARKLINE_HEIGHT
   if (prices.length === 0) {
@@ -358,18 +359,9 @@ export function MiniPriceSparkline({
           preserveAspectRatio={expanded ? 'none' : undefined}
         >
           {expanded ? (
-            <>
-              <defs>
-                <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="currentColor" stopOpacity="0.25" />
-                  <stop offset="100%" stopColor="currentColor" stopOpacity="0.02" />
-                </linearGradient>
-              </defs>
-              <path
-                d={`${path} L ${width - paddingX} ${priceHeight} L ${paddingX} ${priceHeight} Z`}
-                style={{ fill: `url(#${fillId})`, stroke: 'none' }}
-              />
-            </>
+            <SparklineFill
+              d={`${path} L ${width - paddingX} ${priceHeight} L ${paddingX} ${priceHeight} Z`}
+            />
           ) : null}
           {hasVolume ? (
             <MiniVolumeHistogram bars={volumeBars} volumeUnit={volumeUnit} chartHeight={height} />
@@ -871,7 +863,7 @@ export function StockQuoteDetails({
                     : positionMetrics.profitPercent
               return (
                 <li className={`is-${rule.operator}`} key={rule.id}>
-                  <b>股价提醒</b>
+                  {embedded ? <MenuBarAlertBell direction={rule.operator} /> : <b>股价提醒</b>}
                   <span>
                     {STOCK_ALERT_METRIC_LABELS[rule.metric]}
                     {rule.operator === 'gte' ? ' ≥ ' : ' ≤ '}

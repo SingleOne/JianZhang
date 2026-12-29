@@ -1,7 +1,13 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { DEFAULT_APP_SETTINGS, type AppState, type StockQuote } from '../shared/types'
+import {
+  DEFAULT_APP_SETTINGS,
+  type AppState,
+  type KlineResult,
+  type StockQuote
+} from '../shared/types'
+import { toIntradayKlineResult } from '../shared/stock-chart-data'
 import { getTraySummaryStocks } from '../lib/tray-summary'
 import { MenuBarStockRow } from './MenuBarStockRow'
 import { MiniPriceSparkline, StockQuoteDetails } from './TaskbarStockTooltip'
@@ -10,9 +16,10 @@ vi.mock('../lib/api', () => ({
   stockApi: {},
   dataCenter: { details: { orderBook: () => undefined } }
 }))
+const readKline = vi.hoisted(() => vi.fn((): { data?: KlineResult } => ({})))
 vi.mock('../lib/data-center/detail-hooks', () => ({
   useDetailResource: () => ({ data: undefined }),
-  useKlineResource: () => ({ data: undefined })
+  useKlineResource: readKline
 }))
 vi.mock('../lib/data-center/hooks', () => ({
   useAppData: (select: (snapshot: { state: AppState }) => unknown) => select({ state }),
@@ -46,7 +53,25 @@ const state: AppState = {
       marketLabel: '深A',
       showInTaskbar: true,
       isPriority: false,
-      showRadarSignals: true
+      showRadarSignals: true,
+      alertRules: [
+        {
+          id: 'up',
+          metric: 'price',
+          operator: 'gte',
+          target: 350,
+          enabled: true,
+          status: 'triggered'
+        },
+        {
+          id: 'down',
+          metric: 'price',
+          operator: 'lte',
+          target: 300,
+          enabled: true,
+          status: 'triggered'
+        }
+      ]
     }
   ],
   watchlistGroups: [],
@@ -83,13 +108,14 @@ function details(index: number, embedded: boolean) {
   })
 }
 
-function row(index: number, expanded: boolean) {
+function row(index: number, expanded: boolean, status: 'closed' | 'live' = 'closed') {
   return createElement(
     MenuBarStockRow,
     {
       key: summaries[index].stock.quoteId,
       summary: summaries[index],
-      status: 'closed',
+      status,
+      panelVisible: true,
       expanded,
       onToggle: () => {}
     },
@@ -98,6 +124,52 @@ function row(index: number, expanded: boolean) {
 }
 
 describe('inline menu bar stock details', () => {
+  it('shows a combined bell in the heading and per-rule bells only in embedded details', () => {
+    expect(renderToStaticMarkup(row(0, false))).not.toContain('menu-bar-alert is-alert-')
+    const collapsed = renderToStaticMarkup(row(1, false))
+    expect(collapsed).toContain('menu-bar-alert is-alert-both')
+    expect(collapsed).toMatch(
+      /宁德时代<\/strong><span class="menu-bar-stock-code">300750<\/span><span class="menu-bar-alert is-alert-both"[\s\S]*menu-bar-intraday/
+    )
+    expect(collapsed).toContain('aria-label="股价提醒已触发"')
+    expect(collapsed.match(/<button/g)).toHaveLength(1)
+    const expanded = renderToStaticMarkup(row(1, true))
+    expect(expanded).toContain('menu-bar-alert is-alert-gte')
+    expect(expanded).toContain('menu-bar-alert is-alert-lte')
+    expect(expanded).not.toContain('>股价提醒<')
+    expect(renderToStaticMarkup(details(1, false))).toContain('<b>股价提醒</b>')
+  })
+
+  it('replaces the live badge with the full trading session in collapsed rows', () => {
+    readKline.mockReturnValueOnce({
+      data: toIntradayKlineResult('1.600519', '贵州茅台', [
+        '2026-10-21 09:30,1200,1200,1200,1200,100,120000',
+        '2026-10-21 11:30,1200,1250,1250,1200,100,125000',
+        '2026-10-21 15:00,1250,1225,1250,1225,100,122500'
+      ])
+    })
+    const html = renderToStaticMarkup(row(0, false, 'live'))
+    expect(html).not.toContain('实时')
+    expect(html).toContain('menu-bar-intraday is-up')
+    expect(html).toContain('2026-10-21 分时走势')
+    expect(html).toContain('<linearGradient')
+    expect(html).toContain('d="M 1.00,18.00 36.00,2.00 71.00,10.00 L 71 20 L 1 20 Z"')
+    expect(html).toContain('points="1.00,18.00 36.00,2.00 71.00,10.00"')
+    expect(renderToStaticMarkup(row(0, true))).not.toContain('menu-bar-intraday')
+  })
+
+  it('does not present an earlier trading day as the current session', () => {
+    readKline.mockReturnValueOnce({
+      data: toIntradayKlineResult('1.600519', '贵州茅台', [
+        '2026-10-20 09:30,1200,1200,1200,1200,100,120000',
+        '2026-10-20 15:00,1200,1250,1250,1200,100,125000'
+      ])
+    })
+    const html = renderToStaticMarkup(row(0, false))
+    expect(html).toContain('暂无当日分时数据')
+    expect(html).not.toContain('<polyline points="1.00,')
+  })
+
   it('uses a full-row disclosure button and does not mount collapsed details', () => {
     const html = renderToStaticMarkup(row(0, false))
     expect(html).toContain('aria-expanded="false"')
@@ -219,6 +291,7 @@ describe('inline menu bar stock details', () => {
         createElement(MenuBarStockRow, {
           summary: { ...summaries[0], cumulativeProfit },
           status: 'closed',
+          panelVisible: true,
           expanded: true,
           onToggle: () => {}
         })

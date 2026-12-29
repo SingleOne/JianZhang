@@ -123,15 +123,9 @@
 }
 
 :root.macos-popover[data-theme]
-  :is(.menu-bar-stock-code, .menu-bar-status, .menu-bar-stock-market, .menu-bar-stock-time),
+  :is(.menu-bar-stock-code, .menu-bar-stock-market, .menu-bar-stock-time),
 :root.macos-popover[data-theme] :is(.menu-bar-hint, .menu-bar-empty) {
   color: var(--mac-popover-secondary);
-}
-
-:root.macos-popover[data-theme] .menu-bar-status {
-  padding: 0 5px;
-  background: var(--mac-popover-hover);
-  border-radius: 5px;
 }
 
 :root.macos-popover[data-theme] .menu-bar-footer {
@@ -164,8 +158,7 @@
   outline-offset: 1px;
 }
 
-:root.macos-popover[data-theme] :is(.menu-bar-alert, .menu-bar-error),
-:root.macos-popover[data-theme] :is(.menu-bar-status.is-stale, .menu-bar-status.is-unknown) {
+:root.macos-popover[data-theme] .menu-bar-error {
   color: var(--mac-popover-warning);
 }
 
@@ -267,7 +260,7 @@
 }
 
 :root.macos-popover[data-theme] .is-expanded .menu-bar-stock-toggle {
-  padding: 12px;
+  padding-block: 12px;
 }
 
 :root.macos-popover[data-theme] .is-expanded .menu-bar-quote-row {
