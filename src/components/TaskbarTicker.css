@@ -244,6 +244,27 @@ html.tray-mode .tray-summary-item {
   font-weight: 700;
 }
 
+.taskbar-quote.taskbar-profit {
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
+  justify-items: end;
+  align-content: start;
+  gap: 0 6px;
+  max-width: none;
+  /* Report both rows at full height, even when Windows caps the taskbar window. */
+  height: 36px;
+  line-height: clamp(12px, 50vh, 18px);
+  font-size: clamp(12px, 50vh, 13px);
+}
+
+.taskbar-profit .animated-number {
+  line-height: inherit;
+}
+
+.taskbar-profit-amount {
+  font-weight: 700;
+}
+
 .taskbar-quote .t-alert-badges {
   flex: 0 0 auto;
 }
@@ -252,15 +273,18 @@ html.tray-mode .tray-summary-item {
   text-shadow: none;
 }
 
-.taskbar-quote.is-up {
+.taskbar-quote.is-up,
+.taskbar-profit .is-up {
   color: #c92733;
 }
 
-.taskbar-quote.is-down {
+.taskbar-quote.is-down,
+.taskbar-profit .is-down {
   color: #087c57;
 }
 
-.taskbar-quote.is-flat {
+.taskbar-quote.is-flat,
+.taskbar-profit .is-flat {
   color: #344054;
 }
 
@@ -992,15 +1016,18 @@ html[data-theme='dark'].tray-mode #root {
   color: #51d39e;
 }
 
-:root[data-theme='dark'] .taskbar-quote.is-up {
+:root[data-theme='dark'] .taskbar-quote.is-up,
+:root[data-theme='dark'] .taskbar-profit .is-up {
   color: #ff6b75;
 }
 
-:root[data-theme='dark'] .taskbar-quote.is-down {
+:root[data-theme='dark'] .taskbar-quote.is-down,
+:root[data-theme='dark'] .taskbar-profit .is-down {
   color: #51d39e;
 }
 
-:root[data-theme='dark'] .taskbar-quote.is-flat {
+:root[data-theme='dark'] .taskbar-quote.is-flat,
+:root[data-theme='dark'] .taskbar-profit .is-flat {
   color: #e2e8f0;
 }
 

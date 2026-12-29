@@ -830,6 +830,10 @@
   border-radius: 8px;
 }
 
+.taskbar-display-options {
+  grid-template-columns: repeat(2, 1fr);
+}
+
 .theme-option-group button {
   min-width: 78px;
   height: 31px;

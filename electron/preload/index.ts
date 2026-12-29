@@ -47,6 +47,7 @@ const api: StockDesktopBridge = {
   getOptionalModulesState: () => ipcRenderer.invoke('app:optional-modules:get'),
   getTaskbarLayout: () => ipcRenderer.invoke('taskbar:layout:get'),
   getTaskbarTooltipQuoteId: () => ipcRenderer.invoke('taskbar:tooltip:get'),
+  setTaskbarProfitHovered: (hovered) => ipcRenderer.send('taskbar:profit-hover', hovered),
   resizeTaskbarTicker: (width, height) =>
     ipcRenderer.invoke('taskbar:ticker:resize', width, height),
   setTaskbarTooltip: (anchor: TaskbarTooltipAnchor | null) =>

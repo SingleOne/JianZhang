@@ -10,7 +10,11 @@ import {
 } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { getTaskbarVisibleStocks, shouldShowTaskbarTicker } from '../../src/lib/taskbar-visibility'
+import {
+  getTaskbarVisibleStocks,
+  shouldShowTaskbarTicker,
+  TASKBAR_DISPLAY_OPTIONS
+} from '../../src/lib/taskbar-visibility'
 import { evaluateStopLoss } from '../../src/shared/stop-loss'
 import { marketFromQuoteId } from '../../src/shared/stock-market'
 import { GIST_SYNC_LABELS, GIST_SYNC_PROVIDERS } from '../../src/shared/types'
@@ -28,6 +32,7 @@ import type {
 import { atomicWriteJsonSync } from './file-storage'
 import { createAppIcon } from './tray-icons'
 import { MacMenuBar } from './mac-menu-bar'
+import { TaskbarProfitPanel } from './taskbar-profit-panel'
 import { TrayGistDialog, type prepareTrayGistSync } from './tray-gist'
 
 const TASKBAR_TOOLTIP_WIDTH = 550
@@ -51,7 +56,9 @@ const MAIN_WINDOW_THEME_COLORS = {
 interface WindowManagerDependencies {
   getState: () => AppState
   getQuotes: () => StockQuote[]
-  setMenuBarQuoteId: (quoteId: string) => void
+  updateTraySettings: (
+    settings: Partial<Pick<AppState['settings'], 'menuBarQuoteId' | 'taskbarDisplayMode'>>
+  ) => void
   isQuitting: () => boolean
   refreshQuotes: () => Promise<unknown>
   isBackupBusy: () => boolean
@@ -69,6 +76,7 @@ export class WindowManager {
   private mainWindow: BrowserWindow | null = null
   private taskbarWindow: BrowserWindow | null = null
   private taskbarTooltipWindow: BrowserWindow | null = null
+  private profitPanel: TaskbarProfitPanel | null = null
   private trayPopupWindow: BrowserWindow | null = null
   private appTray: Tray | null = null
   private macMenuBar: MacMenuBar | null = null
@@ -222,7 +230,7 @@ export class WindowManager {
     detailTarget?: StockSelectionRequest['detailTarget']
   ): void {
     if (this.disposed || this.dependencies.isQuitting()) return
-    this.macMenuBar?.hidePanel()
+    this.closeMenuBarPanel()
     if (quoteId) {
       this.stockSelectionSequence += 1
       this.pendingStockSelection = {
@@ -333,6 +341,7 @@ export class WindowManager {
       this.mainWindow,
       this.taskbarWindow,
       this.taskbarTooltipWindow,
+      this.profitPanel?.window,
       this.trayPopupWindow
     ]) {
       if (!window || window.isDestroyed()) continue
@@ -376,6 +385,19 @@ export class WindowManager {
         label: `${process.platform === 'darwin' ? '仅菜单栏模式' : '任务栏模式'}${this.taskbarMode ? '  ✓' : ''}`,
         click: () => this.setTaskbarMode(!this.taskbarMode)
       },
+      ...(process.platform === 'win32'
+        ? [
+            {
+              label: '任务栏展示内容',
+              submenu: TASKBAR_DISPLAY_OPTIONS.map(({ label, value }) => ({
+                label,
+                type: 'radio' as const,
+                checked: settings.taskbarDisplayMode === value,
+                click: () => this.dependencies.updateTraySettings({ taskbarDisplayMode: value })
+              }))
+            }
+          ]
+        : []),
       {
         label: '自动刷新行情',
         submenu: [
@@ -406,7 +428,8 @@ export class WindowManager {
                   label: stock.name,
                   type: 'radio' as const,
                   checked: stock.quoteId === fixedQuoteId,
-                  click: () => this.dependencies.setMenuBarQuoteId(stock.quoteId)
+                  click: () =>
+                    this.dependencies.updateTraySettings({ menuBarQuoteId: stock.quoteId })
                 }))
               : [{ label: '请先在自选列表中选择展示股票', enabled: false }]
         })
@@ -425,7 +448,15 @@ export class WindowManager {
     const state = this.dependencies.getState()
     const shouldShow = shouldShowTaskbarTicker(state.settings.showTaskbarTicker, state.watchlist)
 
+    if (state.settings.taskbarDisplayMode === 'stock') {
+      this.profitPanel?.dispose()
+      this.profitPanel = null
+    } else if (this.taskbarTooltipAnchor) {
+      this.setTaskbarTooltip(null)
+    }
+
     if (!shouldShow) {
+      this.profitPanel?.hide()
       if (this.taskbarWindow && !this.taskbarWindow.isDestroyed()) this.taskbarWindow.hide()
       this.setTaskbarTooltip(null)
       return
@@ -460,6 +491,8 @@ export class WindowManager {
     this.appTray = null
     this.trayPopupWindow?.destroy()
     this.trayPopupWindow = null
+    this.profitPanel?.dispose()
+    this.profitPanel = null
     this.taskbarTooltipWindow?.destroy()
     this.taskbarTooltipWindow = null
     this.taskbarWindow?.destroy()
@@ -503,10 +536,12 @@ export class WindowManager {
   }
 
   closeMenuBarPanel(): void {
+    this.profitPanel?.hide()
     this.macMenuBar?.hidePanel()
   }
 
   resizeMenuBarPanel(height: number): void {
+    this.profitPanel?.resize(height)
     this.macMenuBar?.resizePanel(height)
   }
 
@@ -689,6 +724,7 @@ export class WindowManager {
       taskbarHeight < 24 ||
       !this.taskbarContentSize
     ) {
+      this.profitPanel?.hide()
       this.taskbarWindow.hide()
       this.setTaskbarTooltip(null)
       return
@@ -720,6 +756,7 @@ export class WindowManager {
     }
     this.taskbarWindow.setAlwaysOnTop(true, 'pop-up-menu')
     this.taskbarWindow.showInactive()
+    if (this.profitPanel?.window.isVisible()) this.profitPanel.position()
     if (this.taskbarTooltipWindow?.isVisible()) {
       this.positionTaskbarTooltipWindow()
       this.taskbarTooltipWindow.setAlwaysOnTop(true, 'pop-up-menu')
@@ -851,6 +888,18 @@ export class WindowManager {
       }
     })
     this.taskbarWindow = window
+    window.webContents.ipc.on('taskbar:profit-hover', (_, hovered: boolean) => {
+      if (hovered) {
+        if (
+          !window.isVisible() ||
+          this.dependencies.getState().settings.taskbarDisplayMode !== 'profit'
+        ) {
+          return
+        }
+        this.profitPanel ??= new TaskbarProfitPanel(window)
+      }
+      this.profitPanel?.setHovered('ticker', hovered)
+    })
 
     window.setAlwaysOnTop(true, 'pop-up-menu')
     window.setMenuBarVisibility(false)

@@ -3,7 +3,7 @@ import { marketFromQuoteId } from '../shared/stock-market'
 import { formatMoneyProfit, formatPercent, formatPrice } from './format'
 import { STOCK_QUOTE_DATA_STATE_LABELS, stockQuoteDataState } from './quote-state'
 import { getTriggeredStockAlertDirection } from './stock-alerts'
-import { getTraySummaryStocks, getTrayTodayProfitSummary } from './tray-summary'
+import { getTrayProfitSummary, getTraySummaryStocks } from './tray-summary'
 
 function colored(value: string, direction: number | null | undefined): string {
   if (!direction) return value
@@ -22,6 +22,29 @@ export function getMenuBarQuoteStatus(
       ? state.settings.tradingCalendar.markets[quote.market ?? marketFromQuoteId(quote.quoteId)]
       : undefined
   )
+}
+
+function hasMenuBarAlert(stocks: ReturnType<typeof getTraySummaryStocks>) {
+  return stocks.some(
+    (item) =>
+      getTriggeredStockAlertDirection(item.stock.alertRules) ||
+      item.alertBadges.length > 0 ||
+      item.floatingAlerts.length > 0
+  )
+}
+
+export function isMenuBarProfitIncomplete(stocks: ReturnType<typeof getTraySummaryStocks>) {
+  return stocks.some(
+    (item) =>
+      (item.stock.position ||
+        item.positionMetrics.todayProfit !== null ||
+        item.positionMetrics.holdingCostBasis !== null) &&
+      item.positionMetrics.cnyTodayProfit === null
+  )
+}
+
+export function getMenuBarProfitLabel(stocks: ReturnType<typeof getTraySummaryStocks>) {
+  return hasMenuBarAlert(stocks) ? '! 今日' : '今日'
 }
 
 export function getMenuBarPresentation(
@@ -45,13 +68,6 @@ export function getMenuBarPresentation(
     stocks.findIndex(({ stock }) => stock.quoteId === settings.menuBarQuoteId)
   )
   const selected = stocks[(fixedIndex + rotationIndex) % stocks.length]
-  const hasAlert = stocks.some(
-    (item) =>
-      getTriggeredStockAlertDirection(item.stock.alertRules) ||
-      item.alertBadges.length > 0 ||
-      item.floatingAlerts.length > 0
-  )
-  const alertPrefix = hasAlert ? '! ' : ''
   const tooltip = stocks
     .map((item) => {
       const dataState = getMenuBarQuoteStatus(state, item.quote, now)
@@ -59,24 +75,21 @@ export function getMenuBarPresentation(
     })
     .join('\n')
   if (settings.menuBarDisplayMode === 'icon') {
-    return { title: hasAlert ? '!' : '', tooltip, quoteId: null, stockTitles: [] }
+    return { title: hasMenuBarAlert(stocks) ? '!' : '', tooltip, quoteId: null, stockTitles: [] }
   }
   if (settings.menuBarDisplayMode === 'profit') {
-    const { total } = getTrayTodayProfitSummary(stocks)
-    const incomplete = stocks.some(
-      (item) =>
-        (item.stock.position ||
-          item.positionMetrics.todayProfit !== null ||
-          item.positionMetrics.holdingCostBasis !== null) &&
-        item.positionMetrics.cnyTodayProfit === null
-    )
+    const label = getMenuBarProfitLabel(stocks)
+    const { total } = getTrayProfitSummary(stocks, 'today')
+    const amount = formatMoneyProfit(total, 'CNY')
+    const incomplete = isMenuBarProfitIncomplete(stocks)
     return {
-      title: `${alertPrefix}今日 ${colored(formatMoneyProfit(total, 'CNY'), total)}`,
+      title: `${label} ${colored(amount, total)}`,
       tooltip: `所选股票今日收益合计（人民币）${incomplete ? ' · 不完整' : ''}\n${tooltip}`,
       quoteId: null,
       stockTitles: []
     }
   }
+  const alertPrefix = hasMenuBarAlert(stocks) ? '! ' : ''
   const stockTitles = stocks.map(({ stock, quote }) => {
     const name = Array.from(
       stock.name.replaceAll('\u001b', '').replaceAll('\r', '').replaceAll('\n', '')

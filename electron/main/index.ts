@@ -1159,8 +1159,8 @@ if (!hasSingleInstanceLock) {
           prepareTrayGistSync(request, ipcDependencies, () => restartApp(true)),
         getState: () => state,
         getQuotes: getLatestQuotes,
-        setMenuBarQuoteId: (quoteId) => {
-          state = { ...state, settings: { ...state.settings, menuBarQuoteId: quoteId } }
+        updateTraySettings: (settings) => {
+          state = { ...state, settings: { ...state.settings, ...settings } }
           persistState()
           sendToWindows('state:updated', state)
           syncWindowSurfaces()

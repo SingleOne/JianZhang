@@ -23,6 +23,11 @@ html.menu-bar-mode[data-theme='dark'] #root {
   line-height: 18px;
 }
 
+/* Windows does not provide the macOS popover's native vibrancy backdrop. */
+.tray-summary-panel[data-taskbar-profit] {
+  --mac-popover-surface: var(--stock-popover-surface);
+}
+
 .is-interactive .tray-summary-list {
   grid-template-columns: minmax(0, 1fr);
 }

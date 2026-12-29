@@ -60,15 +60,20 @@ export function getTraySummaryStocks(
   })
 }
 
-export function getTrayTodayProfitSummary(stocks: ReturnType<typeof getTraySummaryStocks>) {
+export function getTrayProfitSummary(
+  stocks: ReturnType<typeof getTraySummaryStocks>,
+  period: 'today' | 'holding'
+) {
   let total: number | null = null
   let costBasis = 0
 
-  for (const { positionMetrics } of stocks) {
-    const { cnyTodayProfit, cnyTodayCostBasis } = positionMetrics
-    if (cnyTodayProfit === null || cnyTodayCostBasis === null) continue
-    total = (total ?? 0) + cnyTodayProfit
-    costBasis += cnyTodayCostBasis
+  for (const { stock, positionMetrics: metrics } of stocks) {
+    if (period === 'holding' && !stock.position) continue
+    const profit = period === 'today' ? metrics.cnyTodayProfit : metrics.cnyTotalProfit
+    const cost = period === 'today' ? metrics.cnyTodayCostBasis : metrics.cnyHoldingCostBasis
+    if (profit === null || cost === null) continue
+    total = (total ?? 0) + profit
+    costBasis += cost
   }
 
   return { total, percent: total !== null && costBasis > 0 ? (total / costBasis) * 100 : null }

@@ -10,8 +10,8 @@ import {
   formatSigned,
   formatShares
 } from '../lib/format'
-import { getTraySummaryStocks, getTrayTodayProfitSummary } from '../lib/tray-summary'
-import { getMenuBarQuoteStatus } from '../lib/menu-bar'
+import { getTrayProfitSummary, getTraySummaryStocks } from '../lib/tray-summary'
+import { getMenuBarQuoteStatus, isMenuBarProfitIncomplete } from '../lib/menu-bar'
 import { applyAppThemePreference } from '../lib/theme'
 import { observeContentHeight } from '../lib/observe-content-height'
 import { createMenuBarDisclosureAnimator } from '../lib/menu-bar-disclosure-animation'
@@ -29,6 +29,7 @@ function valueClass(value: number | null | undefined): string {
 }
 
 export function TrayHoverSummary({ interactive = false }: { interactive?: boolean }) {
+  const taskbarProfitPanel = interactive && stockApi.platform === 'windows'
   const state = useAuxiliaryState()
   const quotes = useAuxiliaryQuotes()
   const [error, setError] = useState('')
@@ -102,8 +103,10 @@ export function TrayHoverSummary({ interactive = false }: { interactive?: boolea
   }, [interactive])
 
   const selectedStocks = useMemo(() => getTraySummaryStocks(state, quotes), [state, quotes])
-  const { total: todayProfitTotal, percent: todayProfitPercent } =
-    getTrayTodayProfitSummary(selectedStocks)
+  const { total: todayProfitTotal, percent: todayProfitPercent } = getTrayProfitSummary(
+    selectedStocks,
+    'today'
+  )
 
   const toggleStock = (quoteId: string) => {
     const update = () =>
@@ -128,7 +131,13 @@ export function TrayHoverSummary({ interactive = false }: { interactive?: boolea
   }
 
   return (
-    <aside ref={panelRef} className={`tray-summary-panel${interactive ? ' is-interactive' : ''}`}>
+    <aside
+      ref={panelRef}
+      data-taskbar-profit={taskbarProfitPanel || undefined}
+      className={`tray-summary-panel${interactive ? ' is-interactive' : ''}`}
+      onMouseEnter={taskbarProfitPanel ? () => stockApi.setTaskbarProfitHovered(true) : undefined}
+      onMouseLeave={taskbarProfitPanel ? () => stockApi.setTaskbarProfitHovered(false) : undefined}
+    >
       <header>
         <span>{interactive ? '行情概览' : '今日收益与 T 仓概览'}</span>
         <span
@@ -136,6 +145,7 @@ export function TrayHoverSummary({ interactive = false }: { interactive?: boolea
           title={interactive ? '所选股票今日收益合计（人民币）' : undefined}
         >
           {interactive ? '今日合计' : '今日收益合计'}
+          {taskbarProfitPanel && isMenuBarProfitIncomplete(selectedStocks) && '（不完整）'}
           <b className={valueClass(todayProfitTotal)}>
             <AnimatedNumber
               value={todayProfitTotal}

@@ -1,9 +1,11 @@
 import { stockTOverview } from '../lib/stock-accounts'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getInitialBootstrap, stockApi } from '../lib/api'
-import { useAuxiliaryState, useAuxiliaryQuotes } from '../lib/data-center/hooks'
-import { formatPercent, formatPrice } from '../lib/format'
+import { useAppSetting, useAuxiliaryState, useAuxiliaryQuotes } from '../lib/data-center/hooks'
+import { formatMoneyProfit, formatPercent, formatPrice } from '../lib/format'
 import { getTriggeredStockAlertDirection } from '../lib/stock-alerts'
+import { getMenuBarProfitLabel } from '../lib/menu-bar'
+import { getTrayProfitSummary, getTraySummaryStocks } from '../lib/tray-summary'
 import { getTaskbarVisibleStocks } from '../lib/taskbar-visibility'
 import { marketFromQuoteId } from '../shared/stock-market'
 import { evaluateStopLoss } from '../shared/stop-loss'
@@ -21,9 +23,33 @@ function directionClass(changePercent: number | null | undefined): string {
   return changePercent > 0 ? 'is-up' : 'is-down'
 }
 
+function TaskbarProfitRow({
+  label,
+  total,
+  percent
+}: { label: string } & ReturnType<typeof getTrayProfitSummary>) {
+  return (
+    <>
+      <span className="taskbar-stock-name">{label}</span>
+      <AnimatedNumber
+        className={`taskbar-profit-amount ${directionClass(total)}`}
+        value={total}
+        formattedValue={formatMoneyProfit(total, 'CNY')}
+      />
+      <AnimatedNumber
+        className={directionClass(percent)}
+        value={percent}
+        formatValue={formatPercent}
+      />
+    </>
+  )
+}
+
 export function TaskbarTicker() {
   const state = useAuxiliaryState()
   const quotes = useAuxiliaryQuotes()
+  const displayMode = useAppSetting('taskbarDisplayMode')
+  const showProfit = stockApi.platform === 'windows' && displayMode === 'profit'
   const [initialized, setInitialized] = useState(false)
   const tickerRef = useRef<HTMLDivElement>(null)
 
@@ -46,7 +72,17 @@ export function TaskbarTicker() {
     }
   }, [])
 
+  const profit = useMemo(() => {
+    if (!showProfit) return null
+    const stocks = getTraySummaryStocks(state, quotes)
+    return {
+      label: getMenuBarProfitLabel(stocks),
+      today: getTrayProfitSummary(stocks, 'today'),
+      holding: getTrayProfitSummary(stocks, 'holding')
+    }
+  }, [showProfit, state, quotes])
   const selectedStocks = useMemo(() => {
+    if (showProfit) return []
     const quoteMap = new Map(quotes.map((quote) => [quote.quoteId, quote]))
     return getTaskbarVisibleStocks(state.watchlist).map((stock) => {
       const quote = quoteMap.get(stock.quoteId)
@@ -75,6 +111,7 @@ export function TaskbarTicker() {
       }
     })
   }, [
+    showProfit,
     quotes,
     state.stockTradingBooks,
     state.watchlist,
@@ -85,19 +122,29 @@ export function TaskbarTicker() {
 
   useLayoutEffect(() => {
     const ticker = tickerRef.current
-    if (!ticker || selectedStocks.length === 0) return
+    if (!ticker || (!showProfit && selectedStocks.length === 0)) return
     return observeContentHeight(ticker, (height) => {
       const { width } = ticker.getBoundingClientRect()
       void stockApi.resizeTaskbarTicker(Math.ceil(width), Math.ceil(height))
     })
-  }, [selectedStocks.length])
+  }, [showProfit, selectedStocks.length])
 
   return (
     <div className="taskbar-ticker-shell">
       <div
         ref={tickerRef}
-        className={`taskbar-ticker ${selectedStocks.length === 1 ? 'is-single' : ''}`}
+        className={`taskbar-ticker ${showProfit || selectedStocks.length === 1 ? 'is-single' : ''}`}
       >
+        {profit && (
+          <div
+            className="taskbar-quote taskbar-profit"
+            onMouseEnter={() => stockApi.setTaskbarProfitHovered(true)}
+            onMouseLeave={() => stockApi.setTaskbarProfitHovered(false)}
+          >
+            <TaskbarProfitRow label={profit.label} {...profit.today} />
+            <TaskbarProfitRow label="持仓" {...profit.holding} />
+          </div>
+        )}
         {selectedStocks.map(
           ({
             stock,

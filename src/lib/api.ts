@@ -775,6 +775,7 @@ const demoApi: StockDesktopApi = {
   async getTaskbarTooltipQuoteId() {
     return null
   },
+  setTaskbarProfitHovered() {},
   async resizeTaskbarTicker() {},
   async setTaskbarTooltip() {},
   async resizeTaskbarTooltip() {},

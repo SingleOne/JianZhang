@@ -2553,6 +2553,7 @@ export interface AppSettings {
   showBollingerBands: boolean
   dailyKlineIndicator: DailyKlineIndicator
   taskbarPositionPercent: number
+  taskbarDisplayMode: 'stock' | 'profit'
   menuBarDisplayMode: 'stock' | 'profit' | 'icon'
   menuBarQuoteId: string | null
   menuBarRotationSeconds: number
@@ -2579,6 +2580,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   showBollingerBands: true,
   dailyKlineIndicator: 'movingAverage',
   taskbarPositionPercent: 0,
+  taskbarDisplayMode: 'stock',
   menuBarDisplayMode: 'stock',
   menuBarQuoteId: null,
   menuBarRotationSeconds: 0,
@@ -2811,6 +2813,7 @@ export function normalizeAppSettings(settings: Partial<AppSettings> | undefined)
       100,
       Math.max(0, settings?.taskbarPositionPercent ?? DEFAULT_APP_SETTINGS.taskbarPositionPercent)
     ),
+    taskbarDisplayMode: settings?.taskbarDisplayMode === 'profit' ? 'profit' : 'stock',
     menuBarDisplayMode:
       settings?.menuBarDisplayMode === 'profit' || settings?.menuBarDisplayMode === 'icon'
         ? settings.menuBarDisplayMode
@@ -3101,6 +3104,7 @@ export interface StockDesktopApi {
   getOptionalModulesState: () => Promise<OptionalModulesState>
   getTaskbarLayout: () => Promise<TaskbarLayout>
   getTaskbarTooltipQuoteId: () => Promise<string | null>
+  setTaskbarProfitHovered: (hovered: boolean) => void
   resizeTaskbarTicker: (width: number, height: number) => Promise<void>
   setTaskbarTooltip: (anchor: TaskbarTooltipAnchor | null) => Promise<void>
   resizeTaskbarTooltip: (height: number) => Promise<void>

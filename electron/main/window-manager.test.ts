@@ -139,17 +139,20 @@ const prepareSync = vi.fn(async () => ({
   execute: executeSync
 }))
 
-function createManager() {
+function createManager(settings = { ...DEFAULT_APP_SETTINGS }) {
   return new WindowManager(
     {
       getState: () =>
         ({
-          settings: DEFAULT_APP_SETTINGS,
+          settings,
           watchlist: [{ quoteId: '1.600000', name: '浦发银行', showInTaskbar: true }],
           stockTradingBooks: {}
         }) as AppState,
       getQuotes: () => [],
-      setMenuBarQuoteId: vi.fn(),
+      updateTraySettings: (patch) => {
+        Object.assign(settings, patch)
+        manager.sync()
+      },
       prepareTrayGistSync: prepareSync,
       isBackupBusy: () => false,
       isQuitting: () => false,
@@ -374,6 +377,75 @@ describe('menu bar inline details', () => {
     expect(panel.getBounds()).toEqual(bounds)
     expect(bounds.height).toBe(720)
     expect(panel.isVisible()).toBe(true)
+  })
+})
+
+describe('Windows taskbar profit', () => {
+  function displayOptions() {
+    const template = vi.mocked(Menu.buildFromTemplate).mock.lastCall![0]
+    return template.find((item) => item.label === '任务栏展示内容')!
+      .submenu as MenuItemConstructorOptions[]
+  }
+
+  function hover(window: MockWindow, hovered: boolean) {
+    window.webContents.ipc.emit('taskbar:profit-hover', {}, hovered)
+  }
+
+  function startProfitMode() {
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    manager.create()
+    manager.resizeTaskbarTicker(130, 18)
+    const [stock, profit] = displayOptions()
+    expect(stock).toMatchObject({ label: '个股行情', checked: true })
+    expect(profit).toMatchObject({ label: '今日总收益', checked: false })
+    const selectProfit = profit.click as () => void
+    selectProfit()
+    expect(displayOptions()[1].checked).toBe(true)
+    expect(manager.isTaskbarMode()).toBe(true)
+    hover(windows[0], true)
+    return { ticker: windows[0], panel: windows[1] }
+  }
+
+  it('keeps the interactive panel open while crossing the gap and expanding rows', () => {
+    const { ticker, panel } = startProfitMode()
+    expect(panel.loadFile).toHaveBeenCalledWith(expect.any(String), { query: { mode: 'menu-bar' } })
+    expect(panel.setIgnoreMouseEvents).not.toHaveBeenCalled()
+    manager.resizeMenuBarPanel(220)
+    expect(panel.isVisible()).toBe(true)
+    const bottom = panel.getBounds().y + panel.getBounds().height
+    expect(bottom).toBeLessThan(ticker.getBounds().y)
+    hover(ticker, false)
+    vi.advanceTimersByTime(400)
+    hover(panel, true)
+    manager.resizeMenuBarPanel(900)
+    vi.advanceTimersByTime(1000)
+    expect(panel.getBounds()).toMatchObject({ y: bottom - 720, height: 720 })
+    expect(panel.isVisible()).toBe(true)
+    hover(panel, false)
+    vi.advanceTimersByTime(400)
+    hover(ticker, true)
+    vi.advanceTimersByTime(500)
+    expect(panel.isVisible()).toBe(true)
+    hover(ticker, false)
+    vi.advanceTimersByTime(500)
+    expect(panel.isVisible()).toBe(false)
+  })
+
+  it('ignores a late first measurement and clears the popup when switching back', () => {
+    const { ticker, panel } = startProfitMode()
+    hover(ticker, false)
+    vi.advanceTimersByTime(500)
+    manager.resizeMenuBarPanel(220)
+    expect(panel.isVisible()).toBe(false)
+    hover(ticker, true)
+    expect(panel.isVisible()).toBe(true)
+    hover(ticker, false)
+    const selectStock = displayOptions()[0].click as () => void
+    selectStock()
+    vi.advanceTimersByTime(500)
+    expect(panel.isDestroyed()).toBe(true)
+    expect(displayOptions()[0].checked).toBe(true)
+    expect(manager.getMainWindow()).toBeNull()
   })
 })
 

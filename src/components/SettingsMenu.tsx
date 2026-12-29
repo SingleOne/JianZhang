@@ -1,14 +1,6 @@
 import { useAppStateField } from '../lib/data-center/hooks'
 import { useCacheSummary } from '../lib/data-center/runtime-hooks'
-import {
-  Download,
-  Monitor,
-  Moon,
-  RefreshCw,
-  Settings2,
-  Sun,
-  Upload
-} from 'lucide-react'
+import { Download, Monitor, Moon, RefreshCw, Settings2, Sun, Upload } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
 import { MARKET_CALENDAR_SOURCE_LABELS } from '../shared/market-calendar'
 import { STOCK_MARKET_LABELS } from '../shared/stock-market'
@@ -20,6 +12,7 @@ import {
   type DataSnapshotRuntimeState,
   type MarketIndexId
 } from '../shared/types'
+import { TASKBAR_DISPLAY_OPTIONS } from '../lib/taskbar-visibility'
 import { applyAppThemePreference } from '../lib/theme'
 import { AppButton } from './AppButton'
 import { GistSyncSettings } from './GistSyncSettings'
@@ -481,6 +474,32 @@ export function SettingsMenu({
                   onChange={(event) => onChange({ showTaskbarTicker: event.target.checked })}
                 />
               </label>
+              {stockApi.platform === 'windows' && (
+                <div className="setting-row">
+                  <span>
+                    <strong>任务栏展示内容</strong>
+                    <small>所选股票的今日收益和持仓收益均折算为人民币</small>
+                  </span>
+                  <div
+                    className="theme-option-group taskbar-display-options"
+                    role="radiogroup"
+                    aria-label="任务栏展示内容"
+                  >
+                    {TASKBAR_DISPLAY_OPTIONS.map(({ value, label }) => (
+                      <AppButton
+                        key={value}
+                        variant="plain"
+                        role="radio"
+                        aria-checked={settings.taskbarDisplayMode === value}
+                        className={settings.taskbarDisplayMode === value ? 'is-selected' : ''}
+                        onClick={() => onChange({ taskbarDisplayMode: value })}
+                      >
+                        {label}
+                      </AppButton>
+                    ))}
+                  </div>
+                </div>
+              )}
               {isMacOS ? (
                 <MenuBarSettings settings={settings} onChange={onChange} />
               ) : (
