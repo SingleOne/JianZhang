@@ -139,14 +139,14 @@ function stockRow(quoteId: string, initiallyExpanded: boolean) {
   return { row, render }
 }
 
-function setup(initiallyExpanded = false) {
+function setup(initiallyExpanded = false, options?: { moveNumbersOnly: boolean }) {
   const panel = new TestElement()
   const stock = stockRow('1.600519', initiallyExpanded)
   panel.append(stock.row)
   return {
     ...stock,
     panel,
-    animator: createMenuBarDisclosureAnimator(panel as unknown as HTMLElement)
+    animator: createMenuBarDisclosureAnimator(panel as unknown as HTMLElement, options)
   }
 }
 
@@ -172,6 +172,57 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('menu bar disclosure animation', () => {
+  it('moves only the four numbers on Windows while expanding and fading in details', () => {
+    const { row, render, animator } = setup(false, { moveNumbersOnly: true })
+    animator.transition(() => render(true))
+    const details = row.querySelector('.menu-bar-stock-details')!
+    expect(animations.find((animation) => animation.element === row)?.keyframes).toEqual([
+      { height: '40px' },
+      { height: '260px' }
+    ])
+    const detailAnimations = animations.filter((animation) => animation.element === details)
+    expect(detailAnimations).toHaveLength(1)
+    expect(detailAnimations[0].keyframes).toEqual([
+      { opacity: 0, transform: 'translate(0px, 8px)' },
+      { opacity: 1, transform: 'translate(0, 0)' }
+    ])
+    const flights = animations.filter(({ element }) => element.dataset.menuBarFlight)
+    expect(flights.map(({ element }) => element.dataset.menuBarFlight)).toEqual(fields)
+    for (const { keyframes } of flights) {
+      expect(keyframes).toEqual([
+        { transform: expect.stringMatching(/^translate\(.+\)$/) },
+        { transform: 'translate(0, 0)' }
+      ])
+    }
+    expect(flights[0].keyframes[0].transform).toBe('translate(208px, -60px)')
+    animator.cancel()
+    expect(row.querySelectorAll('[data-menu-bar-flight]')).toHaveLength(0)
+    expect(
+      row.querySelectorAll('[data-menu-bar-value]').every((value) => value.style.opacity === '')
+    ).toBe(true)
+  })
+
+  it('moves numbers in both Windows rows when switching stocks', () => {
+    const { panel, row, render, animator } = setup(true, { moveNumbersOnly: true })
+    const second = stockRow('0.300750', false)
+    panel.append(second.row)
+    animator.transition(() => {
+      render(false)
+      second.render(true)
+    })
+    expect(animations.find((animation) => animation.element === row)?.keyframes).toEqual([
+      { height: '260px' },
+      { height: '40px' }
+    ])
+    expect(animations.some((animation) => animation.element === second.row)).toBe(true)
+    expect(row.querySelectorAll('[data-menu-bar-flight]')).toHaveLength(4)
+    expect(second.row.querySelectorAll('[data-menu-bar-flight]')).toHaveLength(4)
+    expect(row.querySelector('[data-menu-bar-exit]')).not.toBeNull()
+    animator.cancel()
+    expect(panel.querySelectorAll('[data-menu-bar-flight]')).toHaveLength(0)
+    expect(row.querySelector('[data-menu-bar-exit]')).toBeNull()
+  })
+
   it('moves the stock name and four numbers into the expanded layout and restores them on completion', async () => {
     const { row, render, animator } = setup()
     animator.transition(() => render(true))

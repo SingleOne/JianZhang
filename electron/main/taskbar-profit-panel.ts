@@ -1,20 +1,22 @@
 import { BrowserWindow, screen } from 'electron'
 import { join } from 'node:path'
 
+const PANEL_WIDTH = 560
+
 export class TaskbarProfitPanel {
   readonly window: BrowserWindow
-  private height = 0
+  private ready = false
   private readonly hovered = new Set<'ticker' | 'panel'>()
   private hideTimer: NodeJS.Timeout | null = null
 
   constructor(private readonly ticker: BrowserWindow) {
     const panel = new BrowserWindow({
-      width: 560,
-      height: 240,
+      ...this.panelBounds(),
       parent: ticker,
       show: false,
       frame: false,
       transparent: true,
+      hasShadow: false,
       backgroundColor: '#00000000',
       resizable: false,
       movable: false,
@@ -33,9 +35,17 @@ export class TaskbarProfitPanel {
     this.window = panel
     panel.setAlwaysOnTop(true, 'pop-up-menu')
     panel.setMenuBarVisibility(false)
-    panel.webContents.ipc.on('taskbar:profit-hover', (_, hovered: boolean) =>
+    panel.webContents.ipc.once('app:renderer-ready', () => {
+      this.ready = true
+      this.showIfReady()
+    })
+    panel.webContents.ipc.on('taskbar:profit-hover', (_, hovered: boolean) => {
+      if (!panel.isVisible()) return
+      // Forward movement across the transparent area so entering the card restores input.
+      if (hovered) panel.setIgnoreMouseEvents(false)
+      else panel.setIgnoreMouseEvents(true, { forward: true })
       this.setHovered('panel', hovered)
-    )
+    })
     panel.webContents.on('before-input-event', (_, input) => {
       if (input.key === 'Escape') this.hide()
     })
@@ -65,6 +75,7 @@ export class TaskbarProfitPanel {
     this.hideTimer = null
     this.hovered.clear()
     this.window.hide()
+    this.window.setIgnoreMouseEvents(false)
   }
 
   dispose(): void {
@@ -72,25 +83,20 @@ export class TaskbarProfitPanel {
     this.window.destroy()
   }
 
-  resize(height: number): void {
-    this.height = Math.min(720, Math.ceil(height * this.window.webContents.getZoomFactor()))
-    if (this.window.isVisible()) this.position()
-    else this.showIfReady()
-  }
-
   private showIfReady(): void {
-    // First measurement arrives after the shared menu-bar renderer has mounted.
-    if (!this.height || !this.hovered.size || this.window.isVisible()) return
+    if (!this.ready || !this.hovered.size || this.window.isVisible()) return
     this.position()
+    this.window.setIgnoreMouseEvents(true, { forward: true })
     this.window.showInactive()
   }
 
-  position(): void {
+  // Reserve the usable height once so changing rows never resize the native window.
+  private panelBounds() {
     const ticker = this.ticker.getBounds()
     const { workArea } = screen.getDisplayMatching(ticker)
     const margin = 8
-    const width = Math.min(560, workArea.width - margin * 2)
-    const height = Math.min(this.height, workArea.height - margin * 2)
+    const width = Math.min(PANEL_WIDTH, workArea.width - margin * 2)
+    const height = workArea.height - margin * 2
     const x = Math.max(
       workArea.x + margin,
       Math.min(
@@ -98,8 +104,15 @@ export class TaskbarProfitPanel {
         workArea.x + workArea.width - width - margin
       )
     )
-    const y =
-      ticker.y < workArea.y ? workArea.y + margin : workArea.y + workArea.height - height - margin
+    return { x, y: workArea.y + margin, width, height }
+  }
+
+  position(): void {
+    const { x, y, width, height } = this.panelBounds()
+    const bounds = this.window.getBounds()
+    if (bounds.x === x && bounds.y === y && bounds.width === width && bounds.height === height) {
+      return
+    }
     this.window.setBounds({ x, y, width, height })
   }
 }

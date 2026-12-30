@@ -18,17 +18,19 @@ interface RowSnapshot {
   details: { element: HTMLElement; bounds: DOMRect; opacity: string } | null
 }
 
-function readRows(panel: HTMLElement): Map<string, RowSnapshot> {
+function readRows(panel: HTMLElement, moveNumbersOnly: boolean): Map<string, RowSnapshot> {
   return new Map(
     [...panel.querySelectorAll<HTMLElement>('[data-menu-bar-row]')].map((element) => {
       const values = new Map<string, ValueSnapshot>()
       // A flight already in progress is the visible source for a quick reversal.
       for (const selector of ['[data-menu-bar-value]', '[data-menu-bar-flight]']) {
         for (const value of element.querySelectorAll<HTMLElement>(selector)) {
+          const field = value.dataset.menuBarFlight ?? value.dataset.menuBarValue!
+          if (moveNumbersOnly && field === 'stockName') continue
           const bounds = value.getBoundingClientRect()
           if (!bounds.width || !bounds.height) continue
           const style = getComputedStyle(value)
-          values.set(value.dataset.menuBarFlight ?? value.dataset.menuBarValue!, {
+          values.set(field, {
             element: value,
             bounds,
             color: style.color,
@@ -71,7 +73,10 @@ function readRows(panel: HTMLElement): Map<string, RowSnapshot> {
   )
 }
 
-export function createMenuBarDisclosureAnimator(panel: HTMLElement) {
+export function createMenuBarDisclosureAnimator(
+  panel: HTMLElement,
+  { moveNumbersOnly = false } = {}
+) {
   let active: { animations: Animation[]; cleanups: (() => void)[] } | null = null
 
   const cancel = () => {
@@ -88,7 +93,7 @@ export function createMenuBarDisclosureAnimator(panel: HTMLElement) {
       return
     }
 
-    const before = readRows(panel)
+    const before = readRows(panel, moveNumbersOnly)
     // Preserve outgoing details before React unmounts them.
     const exits = new Map(
       [...before].flatMap(([key, row]) =>
@@ -97,7 +102,7 @@ export function createMenuBarDisclosureAnimator(panel: HTMLElement) {
     )
     cancel()
     update()
-    const after = readRows(panel)
+    const after = readRows(panel, moveNumbersOnly)
     const session = { animations: [] as Animation[], cleanups: [] as (() => void)[] }
     active = session
     const animate = (element: HTMLElement, keyframes: Keyframe[]) => {
@@ -184,6 +189,16 @@ export function createMenuBarDisclosureAnimator(panel: HTMLElement) {
         })
         const x = source.bounds.left - from.bounds.left - (target.bounds.left - to.bounds.left)
         const y = source.bounds.top - from.bounds.top - (target.bounds.top - to.bounds.top)
+        if (moveNumbersOnly) {
+          // Keep the destination font fixed and move each number between its two centers.
+          const dx = x + (source.bounds.width - target.bounds.width) / 2
+          const dy = y + (source.bounds.height - target.bounds.height) / 2
+          animate(flight, [
+            { transform: `translate(${dx}px, ${dy}px)` },
+            { transform: 'translate(0, 0)' }
+          ])
+          continue
+        }
         animate(flight, [
           {
             transform: `translate(${x}px, ${y}px)`,

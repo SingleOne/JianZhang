@@ -369,13 +369,15 @@ describe('menu bar inline details', () => {
     expect(windows).toHaveLength(1)
   })
 
-  it('caps long inline content at the panel height limit', () => {
+  it('grows past 720 up to the menu bar display work area with both margins', () => {
     const panel = openPanel()
+    manager.resizeMenuBarPanel(780)
+    expect(panel.getBounds().height).toBe(780)
     manager.resizeMenuBarPanel(900)
     const bounds = panel.getBounds()
     manager.resizeMenuBarPanel(950)
     expect(panel.getBounds()).toEqual(bounds)
-    expect(bounds.height).toBe(720)
+    expect(bounds).toMatchObject({ y: 25 + 8, height: 827 - 2 * 8 })
     expect(panel.isVisible()).toBe(true)
   })
 })
@@ -406,22 +408,21 @@ describe('Windows taskbar profit', () => {
     return { ticker: windows[0], panel: windows[1] }
   }
 
-  it('keeps the interactive panel open while crossing the gap and expanding rows', () => {
+  it('passes through transparent space and restores input when the pointer enters the card', () => {
     const { ticker, panel } = startProfitMode()
     expect(panel.loadFile).toHaveBeenCalledWith(expect.any(String), { query: { mode: 'menu-bar' } })
-    expect(panel.setIgnoreMouseEvents).not.toHaveBeenCalled()
-    manager.resizeMenuBarPanel(220)
+    expect(panel.isVisible()).toBe(false)
+    panel.webContents.ipc.emit('app:renderer-ready')
     expect(panel.isVisible()).toBe(true)
-    const bottom = panel.getBounds().y + panel.getBounds().height
-    expect(bottom).toBeLessThan(ticker.getBounds().y)
+    expect(panel.setIgnoreMouseEvents).toHaveBeenLastCalledWith(true, { forward: true })
     hover(ticker, false)
     vi.advanceTimersByTime(400)
     hover(panel, true)
-    manager.resizeMenuBarPanel(900)
+    expect(panel.setIgnoreMouseEvents).toHaveBeenLastCalledWith(false)
     vi.advanceTimersByTime(1000)
-    expect(panel.getBounds()).toMatchObject({ y: bottom - 720, height: 720 })
     expect(panel.isVisible()).toBe(true)
     hover(panel, false)
+    expect(panel.setIgnoreMouseEvents).toHaveBeenLastCalledWith(true, { forward: true })
     vi.advanceTimersByTime(400)
     hover(ticker, true)
     vi.advanceTimersByTime(500)
@@ -429,13 +430,33 @@ describe('Windows taskbar profit', () => {
     hover(ticker, false)
     vi.advanceTimersByTime(500)
     expect(panel.isVisible()).toBe(false)
+    hover(panel, true)
+    expect(panel.isVisible()).toBe(false)
+    hover(ticker, true)
+    expect(panel.setIgnoreMouseEvents).toHaveBeenLastCalledWith(true, { forward: true })
   })
 
-  it('ignores a late first measurement and clears the popup when switching back', () => {
+  it('reserves the full work area height and keeps native bounds fixed as details grow', () => {
+    const { panel } = startProfitMode()
+    panel.webContents.ipc.emit('app:renderer-ready')
+    const bounds = panel.getBounds()
+    expect(bounds).toMatchObject({ width: 560, height: 827 - 2 * 8, y: 25 + 8 })
+    expect(bounds.y + bounds.height).toBe(852 - 8)
+    const setBounds = vi.spyOn(panel, 'setBounds')
+    manager.resizeMenuBarPanel(220)
+    manager.resizeMenuBarPanel(790)
+    manager.resizeMenuBarPanel(900)
+    manager.resizeTaskbarTicker(210, 36)
+    manager.resizeMenuBarPanel(220)
+    expect(setBounds).not.toHaveBeenCalled()
+    expect(panel.getBounds()).toEqual(bounds)
+  })
+
+  it('ignores a late renderer-ready event and clears the popup when switching back', () => {
     const { ticker, panel } = startProfitMode()
     hover(ticker, false)
     vi.advanceTimersByTime(500)
-    manager.resizeMenuBarPanel(220)
+    panel.webContents.ipc.emit('app:renderer-ready')
     expect(panel.isVisible()).toBe(false)
     hover(ticker, true)
     expect(panel.isVisible()).toBe(true)

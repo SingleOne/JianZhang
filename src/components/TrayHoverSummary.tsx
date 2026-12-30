@@ -28,6 +28,22 @@ function valueClass(value: number | null | undefined): string {
   return value > 0 ? 'is-up' : 'is-down'
 }
 
+function anchorTaskbarProfitPanel(panel: HTMLElement) {
+  let active = true
+  const unsubscribe = stockApi.onTaskbarLayout(({ taskbarEdge }) => {
+    panel.dataset.taskbarEdge = taskbarEdge
+  })
+  void stockApi.getTaskbarLayout().then(({ taskbarEdge }) => {
+    if (!active) return
+    panel.dataset.taskbarEdge ??= taskbarEdge
+    stockApi.notifyInitialRender()
+  })
+  return () => {
+    active = false
+    unsubscribe()
+  }
+}
+
 export function TrayHoverSummary({ interactive = false }: { interactive?: boolean }) {
   const taskbarProfitPanel = interactive && stockApi.platform === 'windows'
   const state = useAuxiliaryState()
@@ -75,17 +91,45 @@ export function TrayHoverSummary({ interactive = false }: { interactive?: boolea
 
   useLayoutEffect(() => {
     if (!interactive || !panelRef.current) return
-    const animator = createMenuBarDisclosureAnimator(panelRef.current)
-    disclosureAnimator.current = animator
-    const stopObserving = observeContentHeight(panelRef.current, (height) => {
-      void stockApi.resizeMenuBarPanel(height)
+    const animator = createMenuBarDisclosureAnimator(panelRef.current, {
+      moveNumbersOnly: taskbarProfitPanel
     })
+    disclosureAnimator.current = animator
+    const stopObserving = taskbarProfitPanel
+      ? anchorTaskbarProfitPanel(panelRef.current)
+      : observeContentHeight(panelRef.current, (height) => {
+          void stockApi.resizeMenuBarPanel(height)
+        })
     return () => {
       stopObserving()
       animator.cancel()
       disclosureAnimator.current = null
     }
-  }, [interactive])
+  }, [interactive, taskbarProfitPanel])
+
+  useLayoutEffect(() => {
+    if (!taskbarProfitPanel || !expandedQuoteId) return
+    const row = panelRef.current?.querySelector<HTMLElement>('.menu-bar-stock-row.is-expanded')
+    const list = row?.parentElement
+    if (!row || !list) return
+
+    // Alerts can arrive after expansion. Reveal the new content without following
+    // a row the user has already scrolled away from.
+    const observer = new ResizeObserver(() => {
+      if (list.scrollHeight <= list.clientHeight) return
+      const viewport = list.getBoundingClientRect()
+      const bounds = row.getBoundingClientRect()
+      if (
+        bounds.top >= viewport.top &&
+        bounds.top < viewport.bottom &&
+        bounds.bottom > viewport.bottom
+      ) {
+        list.scrollTop += Math.min(bounds.bottom - viewport.bottom, bounds.top - viewport.top)
+      }
+    })
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [taskbarProfitPanel, expandedQuoteId])
 
   useEffect(() => {
     if (!interactive) return
@@ -182,16 +226,17 @@ export function TrayHoverSummary({ interactive = false }: { interactive?: boolea
         {selectedStocks.map((summary) => {
           const { stock, quote, positionMetrics, tSummaries } = summary
           if (interactive) {
+            const expanded = expandedQuoteId === stock.quoteId
             return (
               <MenuBarStockRow
                 key={stock.quoteId}
                 summary={summary}
                 status={getMenuBarQuoteStatus(state, quote)}
                 panelVisible={panelVisible}
-                expanded={expandedQuoteId === stock.quoteId}
+                expanded={expanded}
                 onToggle={() => toggleStock(stock.quoteId)}
               >
-                {expandedQuoteId === stock.quoteId ? (
+                {expanded ? (
                   <StockQuoteDetails key={stock.quoteId} quoteId={stock.quoteId} embedded />
                 ) : null}
               </MenuBarStockRow>

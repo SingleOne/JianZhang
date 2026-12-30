@@ -26,6 +26,29 @@ html.menu-bar-mode[data-theme='dark'] #root {
 /* Windows does not provide the macOS popover's native vibrancy backdrop. */
 .tray-summary-panel[data-taskbar-profit] {
   --mac-popover-surface: var(--stock-popover-surface);
+
+  display: flex;
+  flex-direction: column;
+  max-height: 100vh;
+}
+
+/* Only the stock list scrolls when the card fills the available work area. */
+.tray-summary-panel[data-taskbar-profit] > :not(.tray-summary-list) {
+  flex-shrink: 0;
+}
+
+.tray-summary-panel[data-taskbar-profit] > .tray-summary-list {
+  min-height: 0;
+  grid-auto-rows: max-content;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+/* Keep the scrollable panel against the taskbar while its native window stays fixed. */
+html.menu-bar-mode #root:has(> [data-taskbar-profit][data-taskbar-edge='bottom']) {
+  position: absolute;
+  bottom: 0;
 }
 
 .is-interactive .tray-summary-list {
@@ -171,6 +194,19 @@ html.menu-bar-mode[data-theme='dark'] #root {
   flex-wrap: wrap;
   align-items: center;
   gap: 0 6px;
+  min-width: 0;
+}
+
+/* Keep the sparkline beside the label when the Windows list needs a scrollbar. */
+[data-taskbar-profit] .menu-bar-stock-row:not(.is-expanded) .menu-bar-stock-identity {
+  flex-wrap: nowrap;
+}
+
+[data-taskbar-profit] .menu-bar-stock-row:not(.is-expanded) .menu-bar-stock-heading {
+  flex-shrink: 1;
+}
+
+[data-taskbar-profit] .menu-bar-intraday {
   min-width: 0;
 }
 

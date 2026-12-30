@@ -100,11 +100,13 @@ export class WindowManager {
 
   private readonly handleDisplayMetricsChanged = (): void => {
     this.syncTaskbarWindow()
+    if (this.profitPanel?.window.isVisible()) this.profitPanel.position()
     this.positionTrayPopupIfVisible()
   }
 
   private readonly handleDisplayChanged = (): void => {
     this.syncTaskbarWindow()
+    if (this.profitPanel?.window.isVisible()) this.profitPanel.position()
     this.positionTrayPopupIfVisible()
   }
 
@@ -541,7 +543,6 @@ export class WindowManager {
   }
 
   resizeMenuBarPanel(height: number): void {
-    this.profitPanel?.resize(height)
     this.macMenuBar?.resizePanel(height)
   }
 
@@ -738,6 +739,7 @@ export class WindowManager {
     const positionPercent = Math.min(100, Math.max(0, state.settings.taskbarPositionPercent))
     const x =
       display.bounds.x + horizontalMargin + Math.round((travelWidth * positionPercent) / 100)
+    const edgeChanged = this.taskbarLayout.taskbarEdge !== taskbarEdge
     this.taskbarLayout = { taskbarHeight, taskbarEdge }
 
     this.taskbarWindow.setBounds({
@@ -747,6 +749,9 @@ export class WindowManager {
       height
     })
     this.taskbarWindow.webContents.send('taskbar:layout', this.taskbarLayout)
+    if (edgeChanged) {
+      this.profitPanel?.window.webContents.send('taskbar:layout', this.taskbarLayout)
+    }
     if (
       this.taskbarTooltipWindow &&
       !this.taskbarTooltipWindow.isDestroyed() &&
@@ -756,7 +761,6 @@ export class WindowManager {
     }
     this.taskbarWindow.setAlwaysOnTop(true, 'pop-up-menu')
     this.taskbarWindow.showInactive()
-    if (this.profitPanel?.window.isVisible()) this.profitPanel.position()
     if (this.taskbarTooltipWindow?.isVisible()) {
       this.positionTaskbarTooltipWindow()
       this.taskbarTooltipWindow.setAlwaysOnTop(true, 'pop-up-menu')

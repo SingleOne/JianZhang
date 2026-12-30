@@ -97,7 +97,7 @@ export class MacMenuBar {
 
   resizePanel(height: number): void {
     const zoomFactor = this.panel?.webContents.getZoomFactor() ?? 1
-    this.panelHeight = Math.max(1, Math.min(720, Math.ceil(height * zoomFactor)))
+    this.panelHeight = Math.max(1, Math.ceil(height * zoomFactor))
     this.positionPanelIfVisible()
   }
 
