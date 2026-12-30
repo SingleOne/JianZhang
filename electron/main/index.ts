@@ -88,7 +88,7 @@ import { TradingCalendarRuntime } from './trading-calendar-runtime'
 import { UserDataBackupService } from './user-data-backup-service'
 import { ValuationHistoryService } from './valuation-history-service'
 import { createAppIcon } from './tray-icons'
-import { WindowManager } from './window-manager'
+import { WindowManager, type AutoRefreshSettingsPatch } from './window-manager'
 
 const DEFAULT_WATCHLIST: WatchStock[] = [
   {
@@ -269,19 +269,19 @@ function reloadStateFromDiskIfChanged(): boolean {
   return true
 }
 
-function setAutoRefreshQuotes(scope: AppState['settings']['autoRefreshQuoteScope']): void {
-  const enabled =
-    !state.settings.autoRefreshQuotes || state.settings.autoRefreshQuoteScope !== scope
-  state = {
-    ...state,
-    settings: { ...state.settings, autoRefreshQuotes: enabled, autoRefreshQuoteScope: scope }
-  }
+function setAutoRefreshQuotes(patch: AutoRefreshSettingsPatch): void {
+  const settings = { ...state.settings, ...patch }
+  const enabledChanged = settings.autoRefreshQuotes !== state.settings.autoRefreshQuotes
+  const scopeChanged = settings.autoRefreshQuoteScope !== state.settings.autoRefreshQuoteScope
+  if (!enabledChanged && !scopeChanged) return
+  state = { ...state, settings }
   persistState()
   sendToWindows('state:updated', state)
   windowManager?.updateTrayMenu()
+  if (!enabledChanged && !settings.autoRefreshQuotes) return
   runAfterStartupRender(() => {
     quoteRuntime?.restartSchedule()
-    if (enabled) void quoteRuntime?.refreshAutomatically('auto-refresh-enabled')
+    if (settings.autoRefreshQuotes) void quoteRuntime?.refreshAutomatically('auto-refresh-enabled')
   })
 }
 

@@ -20,7 +20,6 @@ import { marketFromQuoteId } from '../../src/shared/stock-market'
 import { GIST_SYNC_LABELS, GIST_SYNC_PROVIDERS } from '../../src/shared/types'
 import type {
   AppState,
-  AutoRefreshQuoteScope,
   GistSyncProvider,
   GistSyncRequest,
   StockSelectionRequest,
@@ -53,6 +52,10 @@ const MAIN_WINDOW_THEME_COLORS = {
   }
 } as const
 
+export type AutoRefreshSettingsPatch = Partial<
+  Pick<AppState['settings'], 'autoRefreshQuotes' | 'autoRefreshQuoteScope'>
+>
+
 interface WindowManagerDependencies {
   getState: () => AppState
   getQuotes: () => StockQuote[]
@@ -63,7 +66,7 @@ interface WindowManagerDependencies {
   refreshQuotes: () => Promise<unknown>
   isBackupBusy: () => boolean
   prepareTrayGistSync: (request: GistSyncRequest) => ReturnType<typeof prepareTrayGistSync>
-  setAutoRefreshQuotes: (scope: AutoRefreshQuoteScope) => void
+  setAutoRefreshQuotes: (patch: AutoRefreshSettingsPatch) => void
   quit: () => void
 }
 
@@ -402,14 +405,25 @@ export class WindowManager {
         : []),
       {
         label: '自动刷新行情',
+        type: 'checkbox',
+        checked: settings.autoRefreshQuotes,
+        click: (item) => this.dependencies.setAutoRefreshQuotes({ autoRefreshQuotes: item.checked })
+      },
+      {
+        label: '自动刷新范围',
         submenu: [
           {
-            label: `全部${settings.autoRefreshQuotes && settings.autoRefreshQuoteScope === 'all' ? '  ✓' : ''}`,
-            click: () => this.dependencies.setAutoRefreshQuotes('all')
+            label: '全部',
+            type: 'radio',
+            checked: settings.autoRefreshQuoteScope === 'all',
+            click: () => this.dependencies.setAutoRefreshQuotes({ autoRefreshQuoteScope: 'all' })
           },
           {
-            label: `重点关注${settings.autoRefreshQuotes && settings.autoRefreshQuoteScope === 'priority' ? '  ✓' : ''}`,
-            click: () => this.dependencies.setAutoRefreshQuotes('priority')
+            label: '重点关注',
+            type: 'radio',
+            checked: settings.autoRefreshQuoteScope === 'priority',
+            click: () =>
+              this.dependencies.setAutoRefreshQuotes({ autoRefreshQuoteScope: 'priority' })
           }
         ]
       },
